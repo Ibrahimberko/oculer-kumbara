@@ -53,6 +53,8 @@
 
   // Runtime state
   let state = null;
+  let currentView = 'overview'; // 'overview' | 'event'
+  let currentCardModalMode = 'event'; // 'overview' | 'event'
   let isSharedLinkMode = false;
   let isPreviewReadonly = false;
   let isCloudMode = false;
@@ -150,6 +152,30 @@
         day: '2-digit',
         month: '2-digit',
         year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function formatShortTimeTR(iso) {
+    if (!iso) return '';
+    try {
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return '';
+      const now = new Date();
+      const sameDay =
+        d.getFullYear() === now.getFullYear() &&
+        d.getMonth() === now.getMonth() &&
+        d.getDate() === now.getDate();
+      if (sameDay) {
+        return d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+      }
+      return d.toLocaleString('tr-TR', {
+        day: '2-digit',
+        month: '2-digit',
         hour: '2-digit',
         minute: '2-digit'
       });
@@ -482,6 +508,7 @@
         const decoded = decodeStateFromHash(hash.slice(3));
         if (decoded && Array.isArray(decoded.families) && Array.isArray(decoded.events) && decoded.events.length > 0) {
           isSharedLinkMode = true;
+          currentView = 'event';
           decoded.events.forEach(normalizeEvent);
           state = decoded;
           if (!state.events.some((e) => e.id === state.activeEventId)) {
@@ -566,17 +593,22 @@
     }
     pill.classList.remove('hidden', 'saved', 'dirty', 'error');
     if (cloudSyncState === 'saving') {
-      pill.textContent = '⏳ Buluta kaydediliyor...';
+      pill.textContent = '⏳ Kaydediliyor';
+      pill.title = 'Buluta kaydediliyor...';
       pill.classList.add('dirty');
     } else if (cloudSyncState === 'dirty') {
-      pill.textContent = '● Kaydedilmemiş değişiklik';
+      pill.textContent = '● Kaydedilmedi';
+      pill.title = 'Kaydedilmemiş değişiklik var';
       pill.classList.add('dirty');
     } else if (cloudSyncState === 'error') {
-      pill.textContent = '⚠️ Kayıt hatası — tekrar deneyin';
+      pill.textContent = '⚠️ Hata';
+      pill.title = 'Kayıt hatası — tekrar deneyin';
       pill.classList.add('error');
     } else {
-      const ts = formatDateTimeTR(cloudUpdatedAt);
-      pill.textContent = ts ? `✓ Bulutta güncel (${ts})` : '✓ Bulutta güncel';
+      const ts = formatShortTimeTR(cloudUpdatedAt);
+      const fullTs = formatDateTimeTR(cloudUpdatedAt);
+      pill.textContent = ts ? `✓ ${ts}` : '✓ Güncel';
+      pill.title = fullTs ? `Bulutta güncel (${fullTs})` : 'Bulutta güncel';
       pill.classList.add('saved');
     }
   }
@@ -973,11 +1005,398 @@
     };
   }
 
+  // ---------- Combined Summary Across ALL Birthdays ----------
+  function calculateAllEventsSummary(events, families) {
+    const sortedEvents = [...(events || [])].sort(
+      (a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0)
+    );
+    const whole = sortedEvents.length > 0 && sortedEvents.every((e) => Boolean(e.roundToWholeTL));
+
+    let grandTotalSpent = 0;
+    let grandPaidTotal = 0;
+    let grandRemainingRaw = 0;
+    let completedCount = 0;
+
+    const famStatsMap = {};
+    (families || []).forEach((f) => {
+      famStatsMap[f.id] = {
+        family: f,
+        eventCount: 0,
+        totalShare: 0,
+        totalPaidOut: 0,
+        remainingNet: 0
+      };
+    });
+
+    let kumbaraNet = 0;
+    const pendingEventsByParty = {};
+
+    function notePending(partyId, evtTitle) {
+      if (!pendingEventsByParty[partyId]) pendingEventsByParty[partyId] = new Set();
+      pendingEventsByParty[partyId].add(evtTitle || 'Doğum Günü');
+    }
+
+    const eventItems = sortedEvents.map((evt) => {
+      const calc = calculateEvent(evt, families);
+      grandTotalSpent += calc.giftAmount;
+      grandPaidTotal += calc.paidTotal;
+      grandRemainingRaw += calc.remainingTotal;
+      if (calc.isComplete) completedCount += 1;
+
+      calc.rows.forEach((row) => {
+        const fId = row.family.id;
+        if (!famStatsMap[fId]) {
+          famStatsMap[fId] = {
+            family: row.family,
+            eventCount: 0,
+            totalShare: 0,
+            totalPaidOut: 0,
+            remainingNet: 0
+          };
+        }
+        const st = famStatsMap[fId];
+        if (row.activeWeight > 0 || row.paidOutOfPocket > 0.004) {
+          st.eventCount += 1;
+        }
+        st.totalShare += row.amount;
+        if (calc.hasSettlement) {
+          st.totalPaidOut += row.paidOutOfPocket;
+        } else if (row.isPaid && !row.isZero) {
+          st.totalPaidOut += row.amount;
+        }
+      });
+
+      if (calc.hasSettlement) {
+        calc.transfers.forEach((t) => {
+          if (t.isPaid) {
+            if (famStatsMap[t.fromId]) famStatsMap[t.fromId].totalPaidOut += t.amount;
+            if (t.toId !== '__kumbara__' && famStatsMap[t.toId]) {
+              famStatsMap[t.toId].totalPaidOut -= t.amount;
+            }
+            return;
+          }
+          if (famStatsMap[t.fromId]) {
+            famStatsMap[t.fromId].remainingNet -= t.amount;
+            notePending(t.fromId, evt.title);
+          }
+          if (t.toId === '__kumbara__') {
+            kumbaraNet += t.amount;
+            notePending('__kumbara__', evt.title);
+          } else if (famStatsMap[t.toId]) {
+            famStatsMap[t.toId].remainingNet += t.amount;
+            notePending(t.toId, evt.title);
+          }
+        });
+      } else {
+        calc.rows.forEach((row) => {
+          if (!row.isZero && !row.isPaid && row.amount > 0.004) {
+            if (famStatsMap[row.family.id]) {
+              famStatsMap[row.family.id].remainingNet -= row.amount;
+              notePending(row.family.id, evt.title);
+            }
+            kumbaraNet += row.amount;
+            notePending('__kumbara__', evt.title);
+          }
+        });
+      }
+
+      return { evt, calc };
+    });
+
+    const debtors = [];
+    const creditors = [];
+
+    const familyRows = Object.values(famStatsMap)
+      .filter((st) => st.eventCount > 0 || Math.abs(st.remainingNet) > 0.004)
+      .map((st) => {
+        const net = roundMoney(st.remainingNet, whole);
+        const totalShare = roundMoney(st.totalShare, whole);
+        const totalPaidOut = roundMoney(st.totalPaidOut, whole);
+        if (net < -0.004) {
+          debtors.push({
+            id: st.family.id,
+            name: st.family.name,
+            color: st.family.color || '#E05A47',
+            remaining: roundMoney(-net, whole)
+          });
+        } else if (net > 0.004) {
+          creditors.push({
+            id: st.family.id,
+            name: st.family.name,
+            color: st.family.color || '#1B9966',
+            remaining: net
+          });
+        }
+        return {
+          family: st.family,
+          eventCount: st.eventCount,
+          totalShare,
+          totalPaidOut,
+          remainingNet: net
+        };
+      });
+
+    const roundedKumbaraNet = roundMoney(kumbaraNet, whole);
+    if (roundedKumbaraNet > 0.004) {
+      creditors.push({
+        id: '__kumbara__',
+        name: 'Kumbara (Ortak Kasa)',
+        color: '#E05A47',
+        remaining: roundedKumbaraNet
+      });
+    }
+
+    debtors.sort((a, b) => b.remaining - a.remaining);
+    creditors.sort((a, b) => b.remaining - a.remaining);
+
+    const transfers = [];
+    let netRemainingTotal = 0;
+    let i = 0;
+    let j = 0;
+    while (i < debtors.length && j < creditors.length) {
+      const amt = Math.min(debtors[i].remaining, creditors[j].remaining);
+      const roundedAmt = roundMoney(amt, whole);
+      if (roundedAmt > 0.004) {
+        const fromEvents = pendingEventsByParty[debtors[i].id] || new Set();
+        const toEvents = pendingEventsByParty[creditors[j].id] || new Set();
+        const sharedEvents = [...fromEvents].filter((name) => toEvents.has(name));
+        const sourceNames = sharedEvents.length > 0 ? sharedEvents : [...fromEvents];
+        transfers.push({
+          fromId: debtors[i].id,
+          fromName: debtors[i].name,
+          fromColor: debtors[i].color,
+          toId: creditors[j].id,
+          toName: creditors[j].name,
+          toColor: creditors[j].color,
+          amount: roundedAmt,
+          sourceNames
+        });
+        netRemainingTotal += roundedAmt;
+      }
+      debtors[i].remaining = roundMoney(debtors[i].remaining - amt, whole);
+      creditors[j].remaining = roundMoney(creditors[j].remaining - amt, whole);
+      if (debtors[i].remaining <= 0.004) i++;
+      if (creditors[j].remaining <= 0.004) j++;
+    }
+
+    grandTotalSpent = roundMoney(grandTotalSpent, whole);
+    grandPaidTotal = roundMoney(grandPaidTotal, whole);
+    netRemainingTotal = roundMoney(netRemainingTotal, whole);
+
+    const denom = roundMoney(grandPaidTotal + grandRemainingRaw, whole);
+    const percent =
+      denom > 0
+        ? Math.min(100, Math.round((grandPaidTotal / denom) * 100))
+        : sortedEvents.length > 0 && completedCount === sortedEvents.length && grandTotalSpent > 0
+        ? 100
+        : 0;
+
+    return {
+      eventCount: sortedEvents.length,
+      completedCount,
+      grandTotalSpent,
+      grandPaidTotal,
+      netRemainingTotal,
+      percent,
+      whole,
+      familyRows,
+      transfers,
+      eventItems,
+      isAllComplete: sortedEvents.length > 0 && transfers.length === 0 && grandTotalSpent > 0
+    };
+  }
+
   // ---------- Rendering ----------
   function renderAll(opts = {}) {
     applyReadonlyChrome();
-    renderSidebar();
-    renderMainEvent(opts);
+    const summary = calculateAllEventsSummary(state.events, state.families);
+    renderSidebar(summary);
+
+    const ovEl = document.getElementById('overviewView');
+    const evEl = document.getElementById('eventView');
+    if (currentView === 'overview') {
+      if (ovEl) ovEl.classList.remove('hidden');
+      if (evEl) evEl.classList.add('hidden');
+      renderOverview(summary);
+    } else {
+      if (ovEl) ovEl.classList.add('hidden');
+      if (evEl) evEl.classList.remove('hidden');
+      renderMainEvent(opts);
+    }
+  }
+
+  function renderOverview(summary) {
+    const statusPill = document.getElementById('overviewStatusPill');
+    if (statusPill) {
+      if (summary.isAllComplete) {
+        statusPill.textContent = '✓ Tüm Hesaplar Kapandı';
+        statusPill.classList.add('complete');
+      } else {
+        statusPill.textContent = '📊 Genel Mahsup · Tüm Doğum Günleri';
+        statusPill.classList.remove('complete');
+      }
+    }
+
+    const countMeta = document.getElementById('overviewCountMeta');
+    if (countMeta) {
+      countMeta.textContent = `${summary.eventCount} doğum günü`;
+    }
+
+    // Net Settlement List (Kim Kime Ne Kadar Borçlu?)
+    const settlementList = document.getElementById('overviewSettlementList');
+    const settlementSub = document.getElementById('overviewSettlementSub');
+    if (settlementSub) {
+      settlementSub.textContent =
+        summary.eventCount > 1
+          ? `${summary.eventCount} doğum günündeki ödenmemiş hesaplar karşılıklı mahsuplaştırıldı`
+          : 'Tüm doğum günlerindeki güncel kalan net borç ve alacak tablosu';
+    }
+    if (settlementList) {
+      if (summary.transfers.length === 0) {
+        settlementList.innerHTML =
+          summary.grandTotalSpent > 0
+            ? `<div class="empty-box">🎉 Harika! Tüm doğum günlerinde herkesin hesabı kapandı, kimsenin kimseye borcu yok.</div>`
+            : `<div class="empty-box">Henüz tutar girilmiş bir doğum günü yok.</div>`;
+      } else {
+        settlementList.innerHTML = summary.transfers
+          .map((t) => {
+            const srcLabel =
+              t.sourceNames.length === 1
+                ? t.sourceNames[0]
+                : t.sourceNames.length > 1
+                ? `${t.sourceNames.length} etkinlikten net (${t.sourceNames.slice(0, 2).join(', ')}${t.sourceNames.length > 2 ? '…' : ''})`
+                : '';
+            return `
+              <div class="transfer-row">
+                <div class="transfer-flow-wrap">
+                  <div class="transfer-flow">
+                    <span class="transfer-party">
+                      <span class="party-dot" style="background:${escapeHtml(t.fromColor)}"></span>
+                      ${escapeHtml(t.fromName)}
+                    </span>
+                    <span class="transfer-arrow">➔</span>
+                    <span class="transfer-party">
+                      <span class="party-dot" style="background:${escapeHtml(t.toColor)}"></span>
+                      ${escapeHtml(t.toName)}
+                    </span>
+                  </div>
+                  ${srcLabel ? `<div class="transfer-sub-meta">🎂 ${escapeHtml(srcLabel)}</div>` : ''}
+                </div>
+                <div class="transfer-right">
+                  <strong class="transfer-amount">${escapeHtml(formatTRY(t.amount, summary.whole))}</strong>
+                </div>
+              </div>
+            `;
+          })
+          .join('');
+      }
+    }
+
+    // KPI Cards
+    animateCurrency('ovKpiTotal', summary.grandTotalSpent, summary.whole);
+    const ovEventsSub = document.getElementById('ovKpiEventsSub');
+    if (ovEventsSub) ovEventsSub.textContent = `${summary.eventCount} doğum günü toplamı`;
+
+    animateCurrency('ovKpiPaid', summary.grandPaidTotal, summary.whole);
+    const ovCompSub = document.getElementById('ovKpiCompletedSub');
+    if (ovCompSub) ovCompSub.textContent = `${summary.completedCount} / ${summary.eventCount} etkinlik tamam`;
+
+    animateCurrency('ovKpiRemaining', summary.netRemainingTotal, summary.whole);
+    const ovTrSub = document.getElementById('ovKpiTransfersSub');
+    if (ovTrSub) {
+      ovTrSub.textContent =
+        summary.transfers.length === 0
+          ? 'Tüm hesaplar kapandı!'
+          : `${summary.transfers.length} net transfer bekliyor`;
+    }
+
+    const ovPct = document.getElementById('ovKpiPercent');
+    if (ovPct) ovPct.textContent = `%${summary.percent}`;
+    const ovStatusSub = document.getElementById('ovKpiStatusSub');
+    if (ovStatusSub) {
+      ovStatusSub.textContent = summary.isAllComplete ? 'Tamamlandı 🎉' : 'Genel tahsilat oranı';
+    }
+
+    const ovProgPct = document.getElementById('ovProgressPercent');
+    const ovProgFill = document.getElementById('ovProgressFill');
+    if (ovProgPct) ovProgPct.textContent = `%${summary.percent}`;
+    if (ovProgFill) ovProgFill.style.width = `${summary.percent}%`;
+
+    // Family Cumulative Balances
+    const famList = document.getElementById('overviewFamiliesList');
+    if (famList) {
+      if (summary.familyRows.length === 0) {
+        famList.innerHTML = `<div class="empty-box">Henüz aktif aile verisi bulunmuyor.</div>`;
+      } else {
+        famList.innerHTML = summary.familyRows
+          .map((row) => {
+            const fam = row.family;
+            let statusHtml = `<span class="net-pill settled">✓ Denk</span>`;
+            let isSettledOrCred = true;
+            if (row.remainingNet > 0.004) {
+              statusHtml = `<span class="net-pill creditor">+${escapeHtml(formatTRY(row.remainingNet, summary.whole))} Alacaklı</span>`;
+            } else if (row.remainingNet < -0.004) {
+              statusHtml = `<span class="net-pill debtor">${escapeHtml(formatTRY(-row.remainingNet, summary.whole))} Borçlu</span>`;
+              isSettledOrCred = false;
+            }
+            const extraBadge = fam.isCore ? '' : `<span class="chip-tag extra">Ekstra</span>`;
+            return `
+              <div class="payment-row ${isSettledOrCred ? 'is-paid' : ''}">
+                <div class="family-cell">
+                  <div class="family-color-bar" style="background: ${escapeHtml(fam.color || '#E05A47')}"></div>
+                  <div>
+                    <div class="family-title-line">
+                      <span class="family-name">${escapeHtml(fam.name)}</span>
+                      ${extraBadge}
+                    </div>
+                    <div class="amount-sub-line">${row.eventCount} doğum gününde yer aldı</div>
+                  </div>
+                </div>
+                <div class="weight-cell">
+                  <span class="cell-label-mobile">Ödediği</span>
+                  <span class="weight-badge">Ödenen: ${escapeHtml(formatTRY(row.totalPaidOut, summary.whole))}</span>
+                </div>
+                <div class="amount-cell">
+                  <span class="cell-label-mobile">Toplam Pay</span>
+                  <div class="amount-value">${escapeHtml(formatTRY(row.totalShare, summary.whole))}</div>
+                  <div class="amount-sub-line">Toplam düşen pay</div>
+                </div>
+                <div class="status-cell">
+                  ${statusHtml}
+                </div>
+              </div>
+            `;
+          })
+          .join('');
+      }
+    }
+
+    // Clickable Events Grid
+    const evList = document.getElementById('overviewEventsList');
+    if (evList) {
+      evList.innerHTML = summary.eventItems
+        .map(({ evt, calc }) => {
+          const badge = calc.isComplete
+            ? `<span class="mini-status done">✓ Tamam</span>`
+            : `<span class="mini-status pending">${calc.paidFamilyCount}/${calc.payableFamilyCount}</span>`;
+          return `
+            <button class="overview-event-card ${calc.isComplete ? 'is-complete' : ''}" type="button" data-open-event="${escapeHtml(evt.id)}">
+              <div class="ov-ev-top">
+                <div>
+                  <div class="ov-ev-title">${escapeHtml(evt.title || 'İsimsiz Doğum Günü')}</div>
+                  <div class="ov-ev-date">${escapeHtml(formatDateTR(evt.date))}</div>
+                </div>
+                ${badge}
+              </div>
+              <div class="ov-ev-bottom">
+                <span class="ov-ev-amount">${escapeHtml(formatTRY(calc.giftAmount, calc.whole))}</span>
+                <span class="ov-ev-link">Detaya Git →</span>
+              </div>
+            </button>
+          `;
+        })
+        .join('');
+    }
   }
 
   function applyReadonlyChrome() {
@@ -993,37 +1412,37 @@
     const logoutBtn = document.getElementById('adminLogoutBtn');
     const exitBtn = document.getElementById('exitPreviewBtn');
     const importSharedBtn = document.getElementById('copySharedToLocalBtn');
-    const copyLinkBtn = document.getElementById('copyReadonlyLinkBtn');
 
-    [refreshBtn, saveBtn, loginBtn, logoutBtn, exitBtn, importSharedBtn].forEach((b) => b.classList.add('hidden'));
+    [refreshBtn, saveBtn, loginBtn, logoutBtn, exitBtn, importSharedBtn].forEach((b) => {
+      if (b) b.classList.add('hidden');
+    });
     bannerDot.classList.remove('live');
-
-    if (copyLinkBtn) {
-      copyLinkBtn.innerHTML = isCloudMode
-        ? '<span>🔗</span> Sabit Canlı Linki Kopyala'
-        : '<span>🔗</span> Salt-Okunur Link Kopyala';
-    }
 
     if (isSharedLinkMode) {
       banner.classList.remove('hidden');
-      bannerText.textContent = 'Salt-Okunur Paylaşım Görünümü — Öcüler Kumbara (Sadece Görüntüleme)';
+      bannerText.textContent = 'Paylaşım Görünümü';
+      bannerText.title = 'Salt-Okunur Paylaşım Görünümü — Öcüler Kumbara';
       importSharedBtn.classList.remove('hidden');
     } else if (isPreviewReadonly) {
       banner.classList.remove('hidden');
-      bannerText.textContent = 'Grup Gözüyle Önizleme Modu — Grup üyeleri ekranı tam olarak böyle görür';
+      bannerText.textContent = 'Grup Önizleme';
+      bannerText.title = 'Grup Gözüyle Önizleme Modu';
       exitBtn.classList.remove('hidden');
     } else if (isCloudMode) {
       banner.classList.remove('hidden');
       bannerDot.classList.add('live');
       if (isAdminAuthenticated) {
-        bannerText.textContent = '🔓 Yönetici Modu (Canlı Bulut)';
+        bannerText.textContent = '🔓 Yönetici';
+        bannerText.title = 'Yönetici Modu (Canlı Bulut)';
         saveBtn.classList.remove('hidden');
         logoutBtn.classList.remove('hidden');
       } else {
-        const ts = formatDateTimeTR(cloudUpdatedAt);
-        bannerText.textContent = ts
-          ? `Canlı Görüntüleme Modu · Son güncelleme: ${ts}`
-          : 'Canlı Görüntüleme Modu — Yalnızca yönetici düzenleyebilir';
+        const shortTs = formatShortTimeTR(cloudUpdatedAt);
+        const fullTs = formatDateTimeTR(cloudUpdatedAt);
+        bannerText.textContent = shortTs ? `Canlı · ${shortTs}` : 'Canlı';
+        bannerText.title = fullTs
+          ? `Canlı Görüntüleme Modu · Son güncelleme: ${fullTs}`
+          : 'Canlı Görüntüleme Modu';
         refreshBtn.classList.remove('hidden');
         loginBtn.classList.remove('hidden');
       }
@@ -1034,17 +1453,35 @@
     updateCloudSyncPill();
   }
 
-  function renderSidebar() {
+  function renderSidebar(summary) {
     const listEl = document.getElementById('eventList');
     const countEl = document.getElementById('eventCountBadge');
     countEl.textContent = state.events.length;
+
+    const ovBtn = document.getElementById('sidebarOverviewBtn');
+    const ovStatus = document.getElementById('sidebarOverviewStatus');
+    const ovTotal = document.getElementById('sidebarOverviewTotal');
+    if (ovBtn) ovBtn.classList.toggle('active', currentView === 'overview');
+    if (summary && ovStatus) {
+      if (summary.isAllComplete) {
+        ovStatus.textContent = '✓ Tamam';
+        ovStatus.className = 'mini-status done';
+      } else {
+        ovStatus.textContent =
+          summary.transfers.length > 0 ? `${summary.transfers.length} borç` : 'Özet';
+        ovStatus.className = 'mini-status pending';
+      }
+    }
+    if (summary && ovTotal) {
+      ovTotal.textContent = formatTRY(summary.grandTotalSpent, summary.whole);
+    }
 
     const sorted = [...state.events].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0));
 
     listEl.innerHTML = sorted
       .map((evt) => {
         const calc = calculateEvent(evt, state.families);
-        const active = evt.id === state.activeEventId ? 'active' : '';
+        const active = currentView === 'event' && evt.id === state.activeEventId ? 'active' : '';
         const statusHtml = calc.isComplete
           ? `<span class="mini-status done">✓ Tamam</span>`
           : `<span class="mini-status pending">${calc.paidFamilyCount}/${calc.payableFamilyCount}</span>`;
@@ -2262,6 +2699,238 @@
     ctx.textAlign = 'left';
   }
 
+  function renderOverviewCardCanvas(summary) {
+    const canvas = document.getElementById('shareCardCanvas');
+    const ctx = canvas.getContext('2d');
+
+    const W = 1080;
+    const padX = 54;
+    const cardW = W - padX * 2;
+    const rowHeight = 112;
+    const rowGap = 14;
+
+    const headerH = 330;
+    const progressH = 92;
+    const transferSectionH = 70 + Math.max(1, summary.transfers.length) * 86 + 22;
+    const famSectionH = 58 + Math.max(1, summary.familyRows.length) * (rowHeight + rowGap);
+    const footerH = 185;
+    const H = headerH + progressH + transferSectionH + famSectionH + footerH + 64;
+
+    canvas.width = W;
+    canvas.height = H;
+
+    // Background warm cream
+    ctx.fillStyle = '#FAF6F0';
+    ctx.fillRect(0, 0, W, H);
+
+    // Decorative circles
+    ctx.save();
+    ctx.fillStyle = 'rgba(224, 90, 71, 0.08)';
+    ctx.beginPath();
+    ctx.arc(W - 80, 90, 210, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(229, 152, 43, 0.09)';
+    ctx.beginPath();
+    ctx.arc(90, H - 90, 180, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Header Banner
+    const grad = ctx.createLinearGradient(padX, 46, padX + cardW, 295);
+    grad.addColorStop(0, '#E05A47');
+    grad.addColorStop(1, '#EC8B44');
+    drawRoundRect(ctx, padX, 46, cardW, 258, 34);
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // Brand pill
+    drawRoundRect(ctx, padX + 36, 76, 280, 44, 22);
+    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    ctx.fill();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '700 22px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText('👻  ÖCÜLER KUMBARA', padX + 58, 105);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    ctx.font = '700 24px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(formatDateTR(todayISO()), padX + cardW - 36, 106);
+    ctx.textAlign = 'left';
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '700 48px "Fraunces", Georgia, serif';
+    ctx.fillText('Genel Hesap Özeti', padX + 36, 188);
+
+    ctx.fillStyle = 'rgba(255, 253, 249, 0.94)';
+    ctx.font = '600 23px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(
+      `🎂 ${summary.eventCount} Doğum Günü Toplamı: ${formatTRYPlain(summary.grandTotalSpent, summary.whole)}`,
+      padX + 36,
+      238
+    );
+
+    ctx.fillStyle = 'rgba(255, 253, 249, 0.84)';
+    ctx.font = '500 20px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(
+      `✓ ${summary.completedCount}/${summary.eventCount} etkinlik tamamlandı  •  Güncel net mahsup`,
+      padX + 36,
+      275
+    );
+
+    // Progress Box
+    let y = 332;
+    drawRoundRect(ctx, padX, y, cardW, 72, 20);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+    ctx.strokeStyle = '#EAE0D2';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.fillStyle = '#5C534E';
+    ctx.font = '700 21px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText('Genel Tahsilat Durumu', padX + 26, y + 32);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#1B9966';
+    ctx.font = '800 22px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(`%${summary.percent}`, padX + cardW - 26, y + 32);
+    ctx.textAlign = 'left';
+
+    const barX = padX + 26;
+    const barY = y + 46;
+    const barW = cardW - 52;
+    drawRoundRect(ctx, barX, barY, barW, 13, 7);
+    ctx.fillStyle = '#F0E8DD';
+    ctx.fill();
+    if (summary.percent > 0) {
+      drawRoundRect(ctx, barX, barY, Math.max(18, (barW * summary.percent) / 100), 13, 7);
+      ctx.fillStyle = '#1B9966';
+      ctx.fill();
+    }
+    y += 96;
+
+    // Net Settlement Transfers (Kim Kime Ne Kadar Borçlu?)
+    ctx.fillStyle = '#231F20';
+    ctx.font = '800 24px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText('💸 KİM KİME NE KADAR BORÇLU?', padX + 6, y + 32);
+    y += 52;
+
+    if (summary.transfers.length === 0) {
+      drawRoundRect(ctx, padX, y, cardW, 72, 20);
+      ctx.fillStyle = '#EAF8F1';
+      ctx.fill();
+      ctx.fillStyle = '#147A50';
+      ctx.font = '700 22px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText('🎉 Tüm doğum günlerinde hesaplar kapandı, kimsenin borcu yok!', padX + 28, y + 44);
+      y += 88;
+    } else {
+      summary.transfers.forEach((t) => {
+        drawRoundRect(ctx, padX, y, cardW, 74, 20);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fill();
+        ctx.strokeStyle = '#E2D4C3';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.fillStyle = '#231F20';
+        ctx.font = '800 25px "Plus Jakarta Sans", sans-serif';
+        ctx.fillText(`${t.fromName}  ➔  ${t.toName}`, padX + 26, y + 45);
+
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#C84432';
+        ctx.font = '800 29px "Plus Jakarta Sans", sans-serif';
+        ctx.fillText(formatTRY(t.amount, summary.whole), padX + cardW - 26, y + 46);
+        ctx.textAlign = 'left';
+
+        y += 86;
+      });
+    }
+
+    y += 16;
+
+    // Family Cumulative Rows
+    ctx.fillStyle = '#231F20';
+    ctx.font = '800 24px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText('📋 AİLE BAZLI GENEL BAKİYE', padX + 6, y + 32);
+    y += 52;
+
+    summary.familyRows.forEach((row) => {
+      const isGreenCard = row.remainingNet >= -0.004;
+      drawRoundRect(ctx, padX, y, cardW, rowHeight, 22);
+      ctx.fillStyle = isGreenCard ? '#F3FBF7' : '#FFFFFF';
+      ctx.fill();
+      ctx.strokeStyle = isGreenCard ? '#BFE7D0' : '#EAE0D2';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      drawRoundRect(ctx, padX + 18, y + 20, 10, rowHeight - 40, 5);
+      ctx.fillStyle = row.family.color || '#E05A47';
+      ctx.fill();
+
+      ctx.fillStyle = '#231F20';
+      ctx.font = '800 28px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText(row.family.name, padX + 46, y + 48);
+
+      ctx.fillStyle = '#736860';
+      ctx.font = '600 19px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText(
+        `Toplam Pay: ${formatTRY(row.totalShare, summary.whole)}   •   Ödenen: ${formatTRY(row.totalPaidOut, summary.whole)}`,
+        padX + 46,
+        y + 84
+      );
+
+      let pillBg = '#F3ECE2';
+      let pillInk = '#5C534E';
+      let pillTxt = '✓ Denk';
+      if (row.remainingNet > 0.004) {
+        pillBg = '#DCF4E7';
+        pillInk = '#147A50';
+        pillTxt = `+${formatTRY(row.remainingNet, summary.whole)} Alacaklı`;
+      } else if (row.remainingNet < -0.004) {
+        pillBg = '#FDECEB';
+        pillInk = '#C84432';
+        pillTxt = `${formatTRY(-row.remainingNet, summary.whole)} Borçlu`;
+      }
+
+      ctx.font = '700 20px "Plus Jakarta Sans", sans-serif';
+      const stW = ctx.measureText(pillTxt).width + 32;
+      drawRoundRect(ctx, padX + cardW - 26 - stW, y + 37, stW, 40, 20);
+      ctx.fillStyle = pillBg;
+      ctx.fill();
+      ctx.fillStyle = pillInk;
+      ctx.textAlign = 'center';
+      ctx.fillText(pillTxt, padX + cardW - 26 - stW / 2, y + 64);
+      ctx.textAlign = 'left';
+
+      y += rowHeight + rowGap;
+    });
+
+    // Footer Dark Summary Box
+    y += 12;
+    drawRoundRect(ctx, padX, y, cardW, 150, 28);
+    ctx.fillStyle = '#231F20';
+    ctx.fill();
+
+    const colW = cardW / 3;
+    const stats = [
+      { label: 'ÖDENEN TOPLAM', val: formatTRY(summary.grandPaidTotal, summary.whole), color: '#5CE0A8' },
+      { label: 'KALAN NET BORÇ', val: formatTRY(summary.netRemainingTotal, summary.whole), color: '#FF8B7A' },
+      { label: 'TOPLAM HARCAMA', val: formatTRY(summary.grandTotalSpent, summary.whole), color: '#FFFDF9' }
+    ];
+
+    stats.forEach((s, idx) => {
+      const cx = padX + colW * idx + colW / 2;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#B8ACA3';
+      ctx.font = '700 18px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText(s.label, cx, y + 54);
+      ctx.fillStyle = s.color;
+      ctx.font = '800 34px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText(s.val, cx, y + 106);
+    });
+    ctx.textAlign = 'left';
+  }
+
   // ---------- Modal Helpers ----------
   function openModal(id) {
     document.getElementById(id).classList.remove('hidden');
@@ -2278,46 +2947,95 @@
 
   // ---------- Event Wiring ----------
   function bindEvents() {
-    // Mobile sidebar
+    function openOverviewView() {
+      currentView = 'overview';
+      renderAll();
+      triggerCardEntrance();
+      closeMobileSidebar();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function openEventView(eventId) {
+      if (eventId) state.activeEventId = eventId;
+      currentView = 'event';
+      saveState();
+      renderAll();
+      triggerCardEntrance();
+      closeMobileSidebar();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function openCurrentPngModal() {
+      if (currentView === 'overview') {
+        currentCardModalMode = 'overview';
+        const summary = calculateAllEventsSummary(state.events, state.families);
+        renderOverviewCardCanvas(summary);
+      } else {
+        currentCardModalMode = 'event';
+        const evt = getActiveEvent();
+        const calc = calculateEvent(evt, state.families);
+        renderShareCardCanvas(evt, calc);
+      }
+      openModal('cardModal');
+    }
+
+    // Mobile sidebar & header
     document.getElementById('mobileMenuBtn').addEventListener('click', () => {
       document.getElementById('sidebar').classList.add('open');
       document.getElementById('sidebarBackdrop').classList.remove('hidden');
     });
     document.getElementById('sidebarBackdrop').addEventListener('click', closeMobileSidebar);
-    document.getElementById('mobileShareBtn').addEventListener('click', () => {
-      document.querySelector('.share-card').scrollIntoView({ behavior: 'smooth' });
-    });
+    const mobileBrandBtn = document.getElementById('mobileBrandBtn');
+    if (mobileBrandBtn) mobileBrandBtn.addEventListener('click', openOverviewView);
+    document.getElementById('mobileShareBtn').addEventListener('click', openCurrentPngModal);
+
+    // Overview navigation
+    const sidebarOvBtn = document.getElementById('sidebarOverviewBtn');
+    if (sidebarOvBtn) sidebarOvBtn.addEventListener('click', openOverviewView);
+    const backOvBtn = document.getElementById('backToOverviewBtn');
+    if (backOvBtn) backOvBtn.addEventListener('click', openOverviewView);
+
+    const ovEventsEl = document.getElementById('overviewEventsList');
+    if (ovEventsEl) {
+      ovEventsEl.addEventListener('click', (e) => {
+        const card = e.target.closest('[data-open-event]');
+        if (!card) return;
+        openEventView(card.dataset.openEvent);
+      });
+    }
 
     // New Event
-    document.getElementById('newEventBtn').addEventListener('click', () => {
+    function handleCreateNewEvent() {
       const current = getActiveEvent();
       const evt = createDefaultEvent(state.families, current?.iban || '');
       state.events.unshift(evt);
       state.activeEventId = evt.id;
+      currentView = 'event';
       saveState();
       renderAll();
       closeMobileSidebar();
       document.getElementById('eventTitleInput').focus();
       document.getElementById('eventTitleInput').select();
       showToast('Yeni doğum günü oluşturuldu!');
-    });
+    }
+
+    document.getElementById('newEventBtn').addEventListener('click', handleCreateNewEvent);
+    const ovNewBtn = document.getElementById('overviewNewEventBtn');
+    if (ovNewBtn) ovNewBtn.addEventListener('click', handleCreateNewEvent);
 
     // Select Event from Archive
     document.getElementById('eventList').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-select-event]');
       if (!btn) return;
-      state.activeEventId = btn.dataset.selectEvent;
-      saveState();
-      renderAll();
-      triggerCardEntrance();
-      closeMobileSidebar();
+      openEventView(btn.dataset.selectEvent);
     });
 
-    // Playful Ghost Burst on clicking brand logo
+    // Playful Ghost Burst + jump to Overview on clicking brand logo
     const brandBtn = document.getElementById('brandLogoBtn');
     if (brandBtn) {
       brandBtn.addEventListener('click', (e) => {
         spawnGhostBurst(e.clientX || 80, e.clientY || 60, 6);
+        openOverviewView();
       });
     }
 
@@ -2877,35 +3595,37 @@
       showToast('Paylaşılan veriler kendi kumbaranıza aktarıldı!');
     });
 
-    // Share Actions
-    document.getElementById('copyWhatsappBtn').addEventListener('click', async () => {
-      const evt = getActiveEvent();
-      const calc = calculateEvent(evt, state.families);
-      const txt = buildWhatsappText(evt, calc);
-      const ok = await copyTextToClipboard(txt);
-      showToast(ok ? 'WhatsApp mesajı panoya kopyalandı!' : 'Kopyalanamadı.');
-    });
+    // PNG Card Preview & Download Actions
+    const previewCardBtn = document.getElementById('previewCardBtn');
+    if (previewCardBtn) {
+      previewCardBtn.addEventListener('click', () => {
+        currentCardModalMode = 'event';
+        const evt = getActiveEvent();
+        const calc = calculateEvent(evt, state.families);
+        renderShareCardCanvas(evt, calc);
+        openModal('cardModal');
+      });
+    }
 
-    document.getElementById('openWhatsappBtn').addEventListener('click', () => {
-      const evt = getActiveEvent();
-      const calc = calculateEvent(evt, state.families);
-      const txt = buildWhatsappText(evt, calc);
-      const url = 'https://wa.me/?text=' + encodeURIComponent(txt);
-      window.open(url, '_blank', 'noopener');
-    });
-
-    document.getElementById('previewCardBtn').addEventListener('click', () => {
-      const evt = getActiveEvent();
-      const calc = calculateEvent(evt, state.families);
-      renderShareCardCanvas(evt, calc);
-      openModal('cardModal');
-    });
+    const previewOverviewCardBtn = document.getElementById('previewOverviewCardBtn');
+    if (previewOverviewCardBtn) {
+      previewOverviewCardBtn.addEventListener('click', () => {
+        currentCardModalMode = 'overview';
+        const summary = calculateAllEventsSummary(state.events, state.families);
+        renderOverviewCardCanvas(summary);
+        openModal('cardModal');
+      });
+    }
 
     document.getElementById('downloadPngBtn').addEventListener('click', () => {
-      const evt = getActiveEvent();
       const canvas = document.getElementById('shareCardCanvas');
       const a = document.createElement('a');
-      a.download = `oculer-kumbara-${slugify(evt.title)}.png`;
+      if (currentCardModalMode === 'overview') {
+        a.download = `oculer-kumbara-genel-ozet-${todayISO()}.png`;
+      } else {
+        const evt = getActiveEvent();
+        a.download = `oculer-kumbara-${slugify(evt.title)}.png`;
+      }
       a.href = canvas.toDataURL('image/png');
       a.click();
       showToast('Görsel kart PNG olarak indirildi!');
@@ -2925,29 +3645,6 @@
           showToast('Yerel dosyada görsel kopyalama kısıtlı olabilir; PNG İndir butonunu kullanın.');
         }
       });
-    });
-
-    document.getElementById('copyReadonlyLinkBtn').addEventListener('click', async () => {
-      if (isCloudMode) {
-        const liveUrl = window.location.origin + window.location.pathname;
-        await copyTextToClipboard(liveUrl);
-        showToast('Sabit canlı link kopyalandı! Herkes bu tek linkten güncel tabloyu görür.', 3600);
-        return;
-      }
-      const payload = {
-        families: state.families,
-        events: state.events,
-        activeEventId: state.activeEventId
-      };
-      const encoded = encodeStateToHash(payload);
-      const base = window.location.href.split('#')[0];
-      const shareUrl = `${base}#v=${encoded}`;
-      await copyTextToClipboard(shareUrl);
-      if (window.location.protocol === 'file:') {
-        showToast('Salt-okunur link kopyalandı! WhatsApp\'ta açılabilmesi için Netlify\'a yayınlayın.', 4200);
-      } else {
-        showToast('Salt-okunur görüntüleme linki kopyalandı! WhatsApp\'a yapıştırabilirsiniz.', 3400);
-      }
     });
 
     // Live Cloud & Admin PIN Buttons
@@ -3014,11 +3711,14 @@
       showToast('🔒 Yönetici oturumu kapatıldı.');
     });
 
-    document.getElementById('exportCsvBtn').addEventListener('click', () => {
-      const evt = getActiveEvent();
-      const calc = calculateEvent(evt, state.families);
-      exportCsv(evt, calc);
-    });
+    const exportCsvBtn = document.getElementById('exportCsvBtn');
+    if (exportCsvBtn) {
+      exportCsvBtn.addEventListener('click', () => {
+        const evt = getActiveEvent();
+        const calc = calculateEvent(evt, state.families);
+        exportCsv(evt, calc);
+      });
+    }
 
     // Backup & Guide Modal
     document.getElementById('openBackupBtn').addEventListener('click', () => {

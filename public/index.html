@@ -23,21 +23,21 @@
   <!-- Celebration Confetti Overlay -->
   <canvas id="confettiCanvas" class="confetti-canvas" aria-hidden="true"></canvas>
 
-  <!-- Live Cloud & Read-Only Top Bar -->
+  <!-- Live Cloud & Read-Only Top Bar (Compact) -->
   <div id="readonlyBanner" class="readonly-banner hidden">
     <div class="readonly-banner-inner">
       <div class="readonly-badge">
         <span id="bannerDot" class="dot"></span>
-        <span id="readonlyBannerText">Salt-Okunur Görüntüleme Modu — Yalnızca yönetici düzenleyebilir</span>
+        <span id="readonlyBannerText">Canlı</span>
         <span id="cloudSyncPill" class="sync-pill hidden"></span>
       </div>
       <div class="readonly-actions">
-        <button id="cloudRefreshBtn" class="btn btn-sm btn-ghost-light hidden" type="button">🔄 Yenile</button>
-        <button id="cloudSaveBtn" class="btn btn-sm btn-save-live hidden" type="button">☁️ Kaydet &amp; Yayınla</button>
-        <button id="openAdminLoginBtn" class="btn btn-sm btn-light hidden" type="button">🔐 Yönetici Girişi</button>
-        <button id="adminLogoutBtn" class="btn btn-sm btn-ghost-light hidden" type="button">🔒 Çıkış</button>
-        <button id="exitPreviewBtn" class="btn btn-sm btn-ghost-light hidden" type="button">Yönetici Moduna Dön</button>
-        <button id="copySharedToLocalBtn" class="btn btn-sm btn-light hidden" type="button">Kendi Kumbarama Aktar</button>
+        <button id="cloudRefreshBtn" class="btn btn-xs btn-ghost-light hidden" type="button" title="Buluttan yenile">🔄 <span class="hide-xs">Yenile</span></button>
+        <button id="cloudSaveBtn" class="btn btn-xs btn-save-live hidden" type="button">☁️ Kaydet</button>
+        <button id="openAdminLoginBtn" class="btn btn-xs btn-light hidden" type="button">🔐 Yönetici</button>
+        <button id="adminLogoutBtn" class="btn btn-xs btn-ghost-light hidden" type="button" title="Yönetici çıkışı">🔒 <span class="hide-xs">Çıkış</span></button>
+        <button id="exitPreviewBtn" class="btn btn-xs btn-ghost-light hidden" type="button">Yöneticiye Dön</button>
+        <button id="copySharedToLocalBtn" class="btn btn-xs btn-light hidden" type="button">Kumbarama Aktar</button>
       </div>
     </div>
   </div>
@@ -46,15 +46,15 @@
     <!-- Mobile Header -->
     <header class="mobile-header">
       <button id="mobileMenuBtn" class="icon-btn" type="button" aria-label="Menüyü Aç">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
       </button>
-      <div class="mobile-brand">
+      <button id="mobileBrandBtn" class="mobile-brand" type="button" title="Genel Özete Dön">
         <span class="brand-emoji ghost-bob">👻</span>
         <span class="brand-title">Öcüler Kumbara</span>
-      </div>
+      </button>
       <div class="mobile-header-actions">
         <button id="mobileThemeBtn" class="icon-btn" type="button" aria-label="Tema Değiştir" title="Karanlık / Açık Tema">🌙</button>
-        <button id="mobileShareBtn" class="btn btn-sm btn-primary" type="button">Paylaş</button>
+        <button id="mobileShareBtn" class="btn btn-xs btn-primary" type="button" title="PNG Görsel Kart Oluştur">🖼️ PNG</button>
       </div>
     </header>
 
@@ -81,6 +81,17 @@
       </div>
 
       <div class="sidebar-section">
+        <button id="sidebarOverviewBtn" class="sidebar-overview-btn active" type="button">
+          <div class="event-item-top">
+            <span class="event-item-title">📊 Genel Özet</span>
+            <span id="sidebarOverviewStatus" class="mini-status pending">Tüm Hesap</span>
+          </div>
+          <div class="event-item-meta">
+            <span>Tüm doğum günleri</span>
+            <span id="sidebarOverviewTotal">₺0</span>
+          </div>
+        </button>
+
         <div class="section-label">
           <span>Doğum Günü Arşivi</span>
           <span id="eventCountBadge" class="count-pill">0</span>
@@ -114,11 +125,115 @@
     <!-- Main Content -->
     <main class="main-content">
       <div id="mainContainer" class="main-container">
+        <!-- ==================== OVERVIEW VIEW (ALL BIRTHDAYS) ==================== -->
+        <div id="overviewView" class="view-stack">
+          <section class="card hero-card overview-hero-card">
+            <div class="hero-top">
+              <div class="hero-kicker-row">
+                <div class="hero-kicker">
+                  <span class="kicker-pill" id="overviewStatusPill">📊 Tüm Doğum Günleri</span>
+                  <span class="kicker-date" id="overviewCountMeta">0 etkinlik</span>
+                </div>
+                <div class="hero-top-actions admin-only">
+                  <button id="overviewNewEventBtn" class="btn btn-sm btn-primary" type="button">+ Yeni Doğum Günü</button>
+                </div>
+              </div>
+              <div class="hero-title-area">
+                <div class="hero-title-readonly overview-title">Genel Hesap Özeti</div>
+                <p class="overview-lead">Tüm doğum günlerindeki ödenmemiş pay ve peşin harcamaların güncel net mahsuplaşması</p>
+              </div>
+            </div>
+          </section>
+
+          <!-- Combined Net Settlement: Who Owes Whom Across ALL Birthdays -->
+          <section class="card settlement-card overview-settlement-card">
+            <div class="card-header-row">
+              <div>
+                <h2 class="card-title">💸 Kim Kime Ne Kadar Borçlu?</h2>
+                <p class="card-subtitle" id="overviewSettlementSub">Tüm doğum günleri birleştirilip karşılıklı borçlar düşüldükten sonraki güncel net tablo</p>
+              </div>
+            </div>
+            <div id="overviewSettlementList" class="settlement-list"></div>
+          </section>
+
+          <!-- Combined KPI Grid -->
+          <section class="kpi-grid">
+            <div class="kpi-card">
+              <span class="kpi-label">Toplam Harcama</span>
+              <strong id="ovKpiTotal" class="kpi-value">₺0,00</strong>
+              <span id="ovKpiEventsSub" class="kpi-sub">0 doğum günü</span>
+            </div>
+            <div class="kpi-card kpi-paid">
+              <span class="kpi-label">Ödenen / Kapanan</span>
+              <strong id="ovKpiPaid" class="kpi-value">₺0,00</strong>
+              <span id="ovKpiCompletedSub" class="kpi-sub">0 / 0 etkinlik tamam</span>
+            </div>
+            <div class="kpi-card kpi-remaining">
+              <span class="kpi-label">Kalan Net Borç</span>
+              <strong id="ovKpiRemaining" class="kpi-value">₺0,00</strong>
+              <span id="ovKpiTransfersSub" class="kpi-sub">0 transfer bekliyor</span>
+            </div>
+            <div class="kpi-card kpi-weight">
+              <span class="kpi-label">Genel Tahsilat</span>
+              <strong id="ovKpiPercent" class="kpi-value">%0</strong>
+              <span id="ovKpiStatusSub" class="kpi-sub">Genel ilerleme</span>
+            </div>
+          </section>
+
+          <section class="card progress-card">
+            <div class="progress-header">
+              <span class="progress-title">Tüm Doğum Günleri Tahsilat İlerlemesi</span>
+              <span id="ovProgressPercent" class="progress-percent">%0</span>
+            </div>
+            <div class="progress-track">
+              <div id="ovProgressFill" class="progress-fill" style="width: 0%"></div>
+            </div>
+          </section>
+
+          <!-- Cumulative Per-Family Summary -->
+          <section class="card payments-card">
+            <div class="card-header-row">
+              <div>
+                <h2 class="card-title">Aile Bazlı Genel Bakiye</h2>
+                <p class="card-subtitle">Tüm doğum günleri toplamında her ailenin payı, peşin ödediği ve kalan net alacak/borç durumu</p>
+              </div>
+            </div>
+            <div id="overviewFamiliesList" class="payments-list"></div>
+          </section>
+
+          <!-- Clickable Birthdays List -->
+          <section class="card">
+            <div class="card-header-row">
+              <div>
+                <h2 class="card-title">🎂 Doğum Günleri</h2>
+                <p class="card-subtitle">Detayları görmek veya ödeme işaretlemek için bir doğum gününe tıklayın</p>
+              </div>
+            </div>
+            <div id="overviewEventsList" class="overview-events-grid"></div>
+          </section>
+
+          <!-- Overview PNG Export Card -->
+          <section id="overviewShareCard" class="card share-card">
+            <div class="share-compact-row">
+              <div>
+                <h2 class="card-title">Görsel Özet Kartı</h2>
+                <p class="card-subtitle">Tüm doğum günlerinin net borç tablosunu PNG kart olarak indirip paylaşın.</p>
+              </div>
+              <button id="previewOverviewCardBtn" class="btn btn-primary" type="button">
+                <span>🖼️</span> Genel Özet Kartı Oluştur (PNG)
+              </button>
+            </div>
+          </section>
+        </div>
+
+        <!-- ==================== SINGLE EVENT VIEW ==================== -->
+        <div id="eventView" class="view-stack hidden">
         <!-- Event Hero & Editor Card -->
         <section class="card hero-card">
           <div class="hero-top">
             <div class="hero-kicker-row">
               <div class="hero-kicker">
+                <button id="backToOverviewBtn" class="back-overview-btn" type="button">← Genel Özet</button>
                 <span class="kicker-pill" id="eventStatusPill">Aktif Etkinlik</span>
                 <span class="kicker-date" id="heroDateDisplay"></span>
               </div>
@@ -321,32 +436,19 @@
           <div id="settlementList" class="settlement-list"></div>
         </section>
 
-        <!-- Share & Export Action Bar -->
-        <section class="card share-card">
-          <div class="share-header">
+        <!-- PNG Card Export Bar -->
+        <section id="eventShareCard" class="card share-card">
+          <div class="share-compact-row">
             <div>
-              <h2 class="card-title">WhatsApp'ta Paylaş &amp; Dışa Aktar</h2>
-              <p class="card-subtitle">Gruba tek tıkla özet metin, Canva kalitesinde görsel kart veya salt-okunur görüntüleme linki gönderin.</p>
+              <h2 class="card-title">Görsel Özet Kartı</h2>
+              <p class="card-subtitle">Bu doğum gününün özet tablosunu Canva kalitesinde PNG görsel olarak oluşturun.</p>
             </div>
-          </div>
-          <div class="share-buttons">
-            <button id="copyWhatsappBtn" class="btn btn-whatsapp" type="button">
-              <span>💬</span> WhatsApp Mesajı Kopyala
-            </button>
-            <button id="openWhatsappBtn" class="btn btn-whatsapp-outline" type="button">
-              <span>📲</span> WhatsApp'ta Aç
-            </button>
             <button id="previewCardBtn" class="btn btn-primary" type="button">
               <span>🖼️</span> Görsel Kart Oluştur (PNG)
             </button>
-            <button id="copyReadonlyLinkBtn" class="btn btn-secondary" type="button">
-              <span>🔗</span> Salt-Okunur Link Kopyala
-            </button>
-            <button id="exportCsvBtn" class="btn btn-outline" type="button">
-              <span>📊</span> Excel (.csv) İndir
-            </button>
           </div>
         </section>
+        </div>
       </div>
     </main>
   </div>
