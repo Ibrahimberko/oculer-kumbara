@@ -66,6 +66,60 @@ export default async (req, context) => {
     return jsonResponse({ ok: true });
   }
 
+  // PATCH /api/kumbara/pay — group members can toggle ONLY payment status (no amounts/settings)
+  if (path === "/api/kumbara/pay") {
+    if (req.method !== "PATCH" && req.method !== "POST") {
+      return jsonResponse({ ok: false, error: "Method not allowed" }, 405);
+    }
+
+    let body = null;
+    try {
+      body = await req.json();
+    } catch {
+      return jsonResponse({ ok: false, error: "Geçersiz istek." }, 400);
+    }
+
+    const { eventId, kind, targetKey, paid } = body || {};
+    if (!eventId || !targetKey || (kind !== "family" && kind !== "transfer")) {
+      return jsonResponse({ ok: false, error: "Eksik ödeme bilgisi." }, 400);
+    }
+
+    try {
+      const store = openStore(context);
+      const current = await store.get(STORE_KEY, { type: "json" });
+      if (!current || !Array.isArray(current.events)) {
+        return jsonResponse({ ok: false, error: "Henüz kayıtlı kumbara verisi yok." }, 404);
+      }
+
+      const evt = current.events.find((e) => e.id === eventId);
+      if (!evt) {
+        return jsonResponse({ ok: false, error: "Etkinlik bulunamadı." }, 404);
+      }
+      if (evt.lockMemberPayments) {
+        return jsonResponse(
+          { ok: false, error: "Bu etkinlikte ödeme işaretleme yönetici tarafından kilitlenmiş." },
+          403
+        );
+      }
+
+      const nextVal = Boolean(paid);
+      if (kind === "family") {
+        evt.paidMap = evt.paidMap || {};
+        evt.paidMap[targetKey] = nextVal;
+      } else {
+        evt.transferPaidMap = evt.transferPaidMap || {};
+        evt.transferPaidMap[targetKey] = nextVal;
+      }
+
+      current.updatedAt = new Date().toISOString();
+      await store.setJSON(STORE_KEY, current);
+      return jsonResponse({ ok: true, updatedAt: current.updatedAt, data: current });
+    } catch (err) {
+      console.error("Blobs payment toggle error:", err);
+      return jsonResponse({ ok: false, error: "Ödeme durumu kaydedilemedi." }, 500);
+    }
+  }
+
   // GET /api/kumbara — public read-only live state
   if (req.method === "GET") {
     try {
@@ -133,5 +187,5 @@ export default async (req, context) => {
 };
 
 export const config = {
-  path: ["/api/kumbara", "/api/kumbara/auth"]
+  path: ["/api/kumbara", "/api/kumbara/auth", "/api/kumbara/pay"]
 };

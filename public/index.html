@@ -10,6 +10,12 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <!-- Floating 👻 Ghosts Ambient Layer -->
+  <div id="ghostStage" class="ghost-stage" aria-hidden="true"></div>
+
+  <!-- Celebration Confetti Overlay -->
+  <canvas id="confettiCanvas" class="confetti-canvas" aria-hidden="true"></canvas>
+
   <!-- Live Cloud & Read-Only Top Bar -->
   <div id="readonlyBanner" class="readonly-banner hidden">
     <div class="readonly-banner-inner">
@@ -36,7 +42,7 @@
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
       </button>
       <div class="mobile-brand">
-        <span class="brand-emoji">🐷</span>
+        <span class="brand-emoji ghost-bob">👻</span>
         <span class="brand-title">Öcüler Kumbara</span>
       </div>
       <button id="mobileShareBtn" class="btn btn-sm btn-primary" type="button">Paylaş</button>
@@ -48,21 +54,9 @@
     <!-- Sidebar -->
     <aside id="sidebar" class="sidebar">
       <div class="sidebar-top">
-        <div class="brand">
-          <div class="brand-logo" aria-hidden="true">
-            <svg width="30" height="30" viewBox="0 0 36 36" fill="none">
-              <rect width="36" height="36" rx="11" fill="url(#pigGrad)" />
-              <path d="M10 19.5C10 15.2 13.7 12 18.5 12C23.3 12 27 15.2 27 19.5C27 23.1 24.3 25.8 20.5 26.3V28H18.2V26.5H15.8V28H13.5V25.9C11.4 24.8 10 22.4 10 19.5Z" fill="#FFFDF9"/>
-              <circle cx="22.2" cy="18" r="1.2" fill="#231F20"/>
-              <rect x="15.3" y="14" width="6.2" height="1.7" rx="0.85" fill="#E05A47"/>
-              <circle cx="18.4" cy="9.5" r="2.1" fill="#FFD166"/>
-              <defs>
-                <linearGradient id="pigGrad" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse">
-                  <stop stop-color="#E05A47"/>
-                  <stop offset="1" stop-color="#F08A4B"/>
-                </linearGradient>
-              </defs>
-            </svg>
+        <div class="brand" id="brandLogoBtn" title="Öcüler Kumbara 👻">
+          <div class="brand-logo brand-logo-ghost" aria-hidden="true">
+            <span class="ghost-bob">👻</span>
           </div>
           <div>
             <h1 class="brand-name">Öcüler Kumbara</h1>
@@ -261,6 +255,10 @@
               <label class="toggle-inline admin-only" title="Tutarları tam TL'ye yuvarla">
                 <input id="roundToggle" type="checkbox" />
                 <span>Tam TL yuvarla</span>
+              </label>
+              <label class="toggle-inline admin-only" title="Grup üyelerinin ödeme işaretlemesini kilitle">
+                <input id="lockMemberPayToggle" type="checkbox" />
+                <span>🔒 Ödemeyi kilitle</span>
               </label>
               <button id="markAllPaidBtn" class="btn btn-xs btn-outline admin-only" type="button">Tümünü Ödendi Yap</button>
               <button id="markAllUnpaidBtn" class="btn btn-xs btn-ghost admin-only" type="button">Sıfırla</button>

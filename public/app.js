@@ -63,6 +63,10 @@
   let editingFamilyId = null;
   let autoCheckNewFamilyForCurrentEvent = false;
   let toastTimer = null;
+  let lastFlashKey = null;
+  const animatedMoneyState = {};
+  const animatedMoneyRafs = {};
+  const lastCompleteByEvent = {};
 
   // ---------- Utilities ----------
   function uid(prefix) {
@@ -157,6 +161,171 @@
     if (isSharedLinkMode || isPreviewReadonly) return true;
     if (isCloudMode && !isAdminAuthenticated) return true;
     return false;
+  }
+
+  function canTogglePayments(evt) {
+    if (isSharedLinkMode) return false;
+    if (!isReadonly()) return true;
+    return !Boolean(evt && evt.lockMemberPayments);
+  }
+
+  // ---------- Brand Micro-Animations: 👻 Floating Ghosts, Count-Up, Confetti ----------
+  function initFloatingGhosts() {
+    const stage = document.getElementById('ghostStage');
+    if (!stage) return;
+    const count = 11;
+    const html = [];
+    for (let i = 0; i < count; i++) {
+      const left = Math.round(((i + 0.5) / count) * 94 + (Math.random() * 5 - 2.5));
+      const size = Math.round(22 + (i % 4) * 7);
+      const dur = (15 + (i % 5) * 3.4).toFixed(1);
+      const sway = (3.4 + (i % 4) * 0.9).toFixed(1);
+      const delay = (-1 * (i * 2.7)).toFixed(1);
+      const drift = Math.round(16 + (i % 3) * 14);
+      const op = (0.14 + (i % 3) * 0.045).toFixed(2);
+      html.push(
+        `<span class="floating-ghost" style="left:${left}%;font-size:${size}px;--dur:${dur}s;--sway:${sway}s;--delay:${delay}s;--drift:${drift}px;--op:${op}">👻</span>`
+      );
+    }
+    stage.innerHTML = html.join('');
+  }
+
+  function spawnGhostBurst(x, y, count = 5) {
+    for (let i = 0; i < count; i++) {
+      const g = document.createElement('span');
+      g.className = 'burst-ghost';
+      g.textContent = '👻';
+      g.style.left = `${x - 12}px`;
+      g.style.top = `${y - 12}px`;
+      const angle = (-Math.PI / 2) + (Math.random() - 0.5) * 1.8;
+      const dist = 65 + Math.random() * 75;
+      g.style.setProperty('--bx', `${Math.round(Math.cos(angle) * dist)}px`);
+      g.style.setProperty('--by', `${Math.round(Math.sin(angle) * dist)}px`);
+      document.body.appendChild(g);
+      setTimeout(() => g.remove(), 1200);
+    }
+  }
+
+  function animateCurrency(elId, target, whole) {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    const nextVal = Number(target) || 0;
+    const prevVal = animatedMoneyState[elId];
+
+    if (prevVal === undefined || Math.abs(prevVal - nextVal) < 0.005) {
+      animatedMoneyState[elId] = nextVal;
+      el.textContent = formatTRY(nextVal, whole);
+      return;
+    }
+
+    if (animatedMoneyRafs[elId]) {
+      cancelAnimationFrame(animatedMoneyRafs[elId]);
+    }
+
+    const startVal = prevVal;
+    const startTime = performance.now();
+    const duration = 420;
+
+    function tick(now) {
+      const t = Math.min(1, (now - startTime) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const cur = startVal + (nextVal - startVal) * eased;
+      el.textContent = formatTRY(cur, whole);
+      if (t < 1) {
+        animatedMoneyRafs[elId] = requestAnimationFrame(tick);
+      } else {
+        animatedMoneyState[elId] = nextVal;
+        el.textContent = formatTRY(nextVal, whole);
+        delete animatedMoneyRafs[elId];
+      }
+    }
+
+    animatedMoneyRafs[elId] = requestAnimationFrame(tick);
+  }
+
+  function triggerCardEntrance() {
+    const container = document.getElementById('mainContainer');
+    if (!container) return;
+    container.classList.remove('animate-enter');
+    void container.offsetWidth;
+    container.classList.add('animate-enter');
+  }
+
+  let confettiAnimId = null;
+  function launchConfetti() {
+    const canvas = document.getElementById('confettiCanvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    if (confettiAnimId) cancelAnimationFrame(confettiAnimId);
+
+    const colors = ['#E05A47', '#F08A4B', '#FFD166', '#1B9966', '#34D399', '#7C5CFC', '#F472B6'];
+    const particles = [];
+    for (let i = 0; i < 95; i++) {
+      const fromLeft = i % 2 === 0;
+      const isGhost = i < 10;
+      particles.push({
+        x: fromLeft ? W * 0.15 + Math.random() * W * 0.25 : W * 0.6 + Math.random() * W * 0.25,
+        y: H * 0.25 + Math.random() * 80,
+        vx: (Math.random() - 0.5) * 14,
+        vy: -7 - Math.random() * 11,
+        g: 0.32 + Math.random() * 0.12,
+        drag: 0.985,
+        size: isGhost ? 22 : 7 + Math.random() * 6,
+        color: colors[i % colors.length],
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 0.25,
+        isGhost,
+        alpha: 1
+      });
+    }
+
+    const start = performance.now();
+    function frame(now) {
+      const elapsed = now - start;
+      ctx.clearRect(0, 0, W, H);
+      let alive = 0;
+      for (const p of particles) {
+        p.vx *= p.drag;
+        p.vy = p.vy * p.drag + p.g;
+        p.x += p.vx;
+        p.y += p.vy;
+        p.rot += p.vrot;
+        if (elapsed > 1900) {
+          p.alpha = Math.max(0, p.alpha - 0.025);
+        }
+        if (p.alpha > 0.02 && p.y < H + 60) {
+          alive++;
+          ctx.save();
+          ctx.globalAlpha = p.alpha;
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.rot);
+          if (p.isGhost) {
+            ctx.font = `${p.size}px sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('👻', 0, 0);
+          } else {
+            ctx.fillStyle = p.color;
+            ctx.fillRect(-p.size / 2, -p.size * 0.3, p.size, p.size * 0.6);
+          }
+          ctx.restore();
+        }
+      }
+      if (alive > 0 && elapsed < 3600) {
+        confettiAnimId = requestAnimationFrame(frame);
+      } else {
+        ctx.clearRect(0, 0, W, H);
+        confettiAnimId = null;
+      }
+    }
+    confettiAnimId = requestAnimationFrame(frame);
   }
 
   function showToast(msg, duration = 2800) {
@@ -968,13 +1137,13 @@
       kpiCards[2].textContent = calc.hasSettlement ? 'Kalan Mahsup' : 'Kalan Ödenecek';
     }
 
-    document.getElementById('kpiTotal').textContent = formatTRY(calc.giftAmount, calc.whole);
+    animateCurrency('kpiTotal', calc.giftAmount, calc.whole);
     document.getElementById('kpiUnitMeta').textContent = `1 katsayı = ${formatTRY(calc.unitCost, false)}`;
-    document.getElementById('kpiPaid').textContent = formatTRY(calc.paidTotal, calc.whole);
+    animateCurrency('kpiPaid', calc.paidTotal, calc.whole);
     document.getElementById('kpiPaidCount').textContent = calc.hasSettlement
       ? `${calc.paidFamilyCount} / ${calc.payableFamilyCount} transfer ödendi`
       : `${calc.paidFamilyCount} / ${calc.payableFamilyCount} aile ödedi`;
-    document.getElementById('kpiRemaining').textContent = formatTRY(calc.remainingTotal, calc.whole);
+    animateCurrency('kpiRemaining', calc.remainingTotal, calc.whole);
     document.getElementById('kpiRemainingCount').textContent =
       calc.remainingFamilyCount === 0 && calc.giftAmount > 0
         ? 'Tüm hesaplar kapandı!'
@@ -987,9 +1156,16 @@
         ? `${calc.excludedMemberName} hariç tutuldu`
         : 'Tüm aktif kişiler dahil';
 
-    // Progress Bar
+    // Progress Bar & %100 Confetti Celebration (fires only on transition from incomplete -> complete)
     document.getElementById('progressPercent').textContent = `%${calc.percent}`;
     document.getElementById('progressFill').style.width = `${calc.percent}%`;
+
+    const prevComplete = lastCompleteByEvent[evt.id];
+    if (prevComplete === false && calc.isComplete && calc.giftAmount > 0) {
+      launchConfetti();
+      showToast('🎉 Harika! Tüm ödemeler %100 tamamlandı! 👻', 3600);
+    }
+    lastCompleteByEvent[evt.id] = calc.isComplete;
 
     // Expenses Card
     renderExpensesCard(evt, calc, ro, opts);
@@ -997,12 +1173,16 @@
     // Family Toggles Grid
     renderFamilyToggles(evt);
 
-    // Rounding toggle & Bulk buttons
+    // Rounding toggle, Lock toggle & Bulk buttons
     document.getElementById('roundToggle').checked = Boolean(evt.roundToWholeTL);
+    const lockToggle = document.getElementById('lockMemberPayToggle');
+    if (lockToggle) lockToggle.checked = Boolean(evt.lockMemberPayments);
     document.getElementById('markAllPaidBtn').classList.toggle('hidden', calc.hasSettlement);
     document.getElementById('markAllUnpaidBtn').classList.toggle('hidden', calc.hasSettlement);
     document.getElementById('paymentsSubtitle').textContent = calc.hasSettlement
       ? 'Her ailenin katsayı payı, peşin ödediği tutar ve net alacak/borç durumu'
+      : canTogglePayments(evt) && ro
+      ? 'Ödemenizi yaptıysanız kendi ailenizin durum butonuna tıklayıp işaretleyebilirsiniz'
       : 'Her ailenin aktif katsayı oranına göre ödeyeceği tutar ve ödeme durumu';
 
     // Payments List
@@ -1012,12 +1192,13 @@
     document.getElementById('footerWeightSummary').textContent = calc.hasSettlement
       ? `Toplam ${formatWeight(calc.totalWeight)} katsayı · ${calc.transfers.length} mahsup transferi`
       : `Toplam ${formatWeight(calc.totalWeight)} aktif katsayı · ${calc.rows.length} aile`;
-    document.getElementById('footerPaidTotal').textContent = formatTRY(calc.paidTotal, calc.whole);
-    document.getElementById('footerRemainingTotal').textContent = formatTRY(calc.remainingTotal, calc.whole);
-    document.getElementById('footerGrandTotal').textContent = formatTRY(calc.sumAllocated, calc.whole);
+    animateCurrency('footerPaidTotal', calc.paidTotal, calc.whole);
+    animateCurrency('footerRemainingTotal', calc.remainingTotal, calc.whole);
+    animateCurrency('footerGrandTotal', calc.sumAllocated, calc.whole);
 
     // Settlement Transfers Card
     renderSettlementCard(evt, calc, ro);
+    lastFlashKey = null;
   }
 
   function buildExpenseWarnHtml(item) {
@@ -1240,9 +1421,10 @@
           }
         } else {
           rowPaidStyle = row.isPaid && !row.isZero;
+          const allowPayBtn = canTogglePayments(evt);
           if (row.isZero) {
             statusHtml = `<span class="pay-status-static paid">🎂 Hariç</span>`;
-          } else if (ro) {
+          } else if (!allowPayBtn) {
             statusHtml = row.isPaid
               ? `<span class="pay-status-static paid">✓ Ödendi</span>`
               : `<span class="pay-status-static unpaid">⏳ Ödemedi</span>`;
@@ -1254,9 +1436,10 @@
         }
 
         const extraBadge = fam.isCore ? '' : `<span class="chip-tag extra">Ekstra</span>`;
+        const flashClass = lastFlashKey === `family:${fam.id}` ? 'just-paid' : '';
 
         return `
-          <div class="payment-row ${rowPaidStyle ? 'is-paid' : ''} ${row.isZero ? 'is-zero' : ''}">
+          <div class="payment-row ${rowPaidStyle ? 'is-paid' : ''} ${row.isZero ? 'is-zero' : ''} ${flashClass}">
             <div class="family-cell">
               <div class="family-color-bar" style="background: ${escapeHtml(fam.color || '#E05A47')}"></div>
               <div>
@@ -1302,9 +1485,10 @@
       return;
     }
 
+    const allowPayBtn = canTogglePayments(evt);
     listEl.innerHTML = calc.transfers
       .map((t) => {
-        const statusBtn = ro
+        const statusBtn = !allowPayBtn
           ? t.isPaid
             ? `<span class="pay-status-static paid">✓ Ödendi</span>`
             : `<span class="pay-status-static unpaid">⏳ Ödemedi</span>`
@@ -1312,8 +1496,10 @@
           ? `<button class="pay-toggle-btn paid" type="button" data-toggle-transfer="${escapeHtml(t.key)}">✓ Ödendi</button>`
           : `<button class="pay-toggle-btn unpaid" type="button" data-toggle-transfer="${escapeHtml(t.key)}">⏳ Ödemedi</button>`;
 
+        const flashClass = lastFlashKey === `transfer:${t.key}` ? 'just-paid' : '';
+
         return `
-          <div class="transfer-row ${t.isPaid ? 'is-paid' : ''}">
+          <div class="transfer-row ${t.isPaid ? 'is-paid' : ''} ${flashClass}">
             <div class="transfer-flow">
               <span class="transfer-party">
                 <span class="party-dot" style="background:${escapeHtml(t.fromColor)}"></span>
@@ -1747,7 +1933,7 @@
     ctx.fill();
     ctx.fillStyle = '#FFFFFF';
     ctx.font = '700 22px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText('🐷  ÖCÜLER KUMBARA', padX + 58, 107);
+    ctx.fillText('👻  ÖCÜLER KUMBARA', padX + 58, 107);
 
     // Date top right
     ctx.textAlign = 'right';
@@ -2079,8 +2265,17 @@
       state.activeEventId = btn.dataset.selectEvent;
       saveState();
       renderAll();
+      triggerCardEntrance();
       closeMobileSidebar();
     });
+
+    // Playful Ghost Burst on clicking brand logo
+    const brandBtn = document.getElementById('brandLogoBtn');
+    if (brandBtn) {
+      brandBtn.addEventListener('click', (e) => {
+        spawnGhostBurst(e.clientX || 80, e.clientY || 60, 6);
+      });
+    }
 
     // Duplicate Event
     document.getElementById('duplicateEventBtn').addEventListener('click', () => {
@@ -2378,30 +2573,118 @@
       renderAll();
     });
 
+    // Admin Lock Member Payments Toggle
+    const lockToggleEl = document.getElementById('lockMemberPayToggle');
+    if (lockToggleEl) {
+      lockToggleEl.addEventListener('change', (e) => {
+        const evt = getActiveEvent();
+        evt.lockMemberPayments = e.target.checked;
+        saveState();
+        renderAll();
+        showToast(
+          evt.lockMemberPayments
+            ? '🔒 Bu etkinlikte üye ödeme işaretlemesi kilitlendi.'
+            : '🔓 Grup üyeleri ödeme durumunu işaretleyebilir.'
+        );
+      });
+    }
+
+    async function togglePaymentStatus(kind, targetKey, clickEvent) {
+      const evt = getActiveEvent();
+      if (!evt || !canTogglePayments(evt)) return;
+
+      const isMemberAction = isReadonly();
+      const currentPaid =
+        kind === 'family'
+          ? Boolean(evt.paidMap && evt.paidMap[targetKey])
+          : Boolean(evt.transferPaidMap && evt.transferPaidMap[targetKey]);
+      const nextPaid = !currentPaid;
+
+      // In member (non-admin) mode, ask a quick confirmation to prevent accidental taps on mobile
+      if (isMemberAction) {
+        let label = 'Bu ödeme';
+        if (kind === 'family') {
+          const fam = findFamilyById(targetKey);
+          if (fam) label = `${fam.name} ödemesi`;
+        } else {
+          const [fromId, toId] = targetKey.split('->');
+          const fromFam = findFamilyById(fromId);
+          const toFam = toId === '__kumbara__' ? { name: 'Kumbara' } : findFamilyById(toId);
+          label = `${fromFam?.name || ''} ➔ ${toFam?.name || ''} transferi`;
+        }
+        const statusWord = nextPaid ? 'Ödendi' : 'Ödemedi';
+        if (!confirm(`${label} "${statusWord}" olarak işaretlensin mi?`)) return;
+      }
+
+      if (kind === 'family') {
+        evt.paidMap = evt.paidMap || {};
+        evt.paidMap[targetKey] = nextPaid;
+      } else {
+        evt.transferPaidMap = evt.transferPaidMap || {};
+        evt.transferPaidMap[targetKey] = nextPaid;
+      }
+
+      if (nextPaid) {
+        lastFlashKey = `${kind}:${targetKey}`;
+        if (clickEvent) {
+          spawnGhostBurst(clickEvent.clientX, clickEvent.clientY, 3);
+        }
+      }
+
+      // Member in Live Cloud Mode -> PATCH /api/kumbara/pay (no PIN needed, server updates ONLY payment status)
+      if (isMemberAction && isCloudMode && !isPreviewReadonly) {
+        renderAll();
+        try {
+          const res = await fetch('/api/kumbara/pay', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              eventId: evt.id,
+              kind,
+              targetKey,
+              paid: nextPaid
+            })
+          });
+          const json = await res.json().catch(() => ({}));
+          if (!res.ok || !json.ok) {
+            // Revert on failure
+            if (kind === 'family') evt.paidMap[targetKey] = currentPaid;
+            else evt.transferPaidMap[targetKey] = currentPaid;
+            renderAll();
+            showToast(json.error || 'Ödeme durumu kaydedilemedi.', 3400);
+            return;
+          }
+          cloudUpdatedAt = json.updatedAt || new Date().toISOString();
+          renderAll();
+          showToast(nextPaid ? '✅ Ödeme kaydedildi ve herkese yansıdı!' : '⏳ Ödeme durumu güncellendi.');
+        } catch (_) {
+          if (kind === 'family') evt.paidMap[targetKey] = currentPaid;
+          else evt.transferPaidMap[targetKey] = currentPaid;
+          renderAll();
+          showToast('Bağlantı hatası: ödeme kaydedilemedi.', 3400);
+        }
+        return;
+      }
+
+      // Admin or preview/local mode
+      if (!isPreviewReadonly) {
+        saveState();
+      }
+      renderAll();
+    }
+
     // Payment Status Toggle (Simple Mode)
     document.getElementById('paymentsList').addEventListener('click', (e) => {
-      if (isReadonly()) return;
       const btn = e.target.closest('[data-toggle-paid]');
       if (!btn) return;
-      const famId = btn.dataset.togglePaid;
-      const evt = getActiveEvent();
-      evt.paidMap = evt.paidMap || {};
-      evt.paidMap[famId] = !evt.paidMap[famId];
-      saveState();
-      renderAll();
+      togglePaymentStatus('family', btn.dataset.togglePaid, e);
     });
 
     // Settlement Transfer Paid Toggle
     document.getElementById('settlementList').addEventListener('click', (e) => {
-      if (isReadonly()) return;
       const btn = e.target.closest('[data-toggle-transfer]');
       if (!btn) return;
-      const key = btn.dataset.toggleTransfer;
-      const evt = getActiveEvent();
-      evt.transferPaidMap = evt.transferPaidMap || {};
-      evt.transferPaidMap[key] = !evt.transferPaidMap[key];
-      saveState();
-      renderAll();
+      togglePaymentStatus('transfer', btn.dataset.toggleTransfer, e);
     });
 
     document.getElementById('markAllTransfersPaidBtn').addEventListener('click', () => {
@@ -2729,8 +3012,10 @@
   }
 
   // ---------- Init ----------
+  initFloatingGhosts();
   loadState();
   bindEvents();
   renderAll();
+  triggerCardEntrance();
   refreshFromCloud(false);
 })();
