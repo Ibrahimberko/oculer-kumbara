@@ -49,6 +49,8 @@
   ];
 
   const PIN_STORAGE_KEY = 'oculer_kumbara_admin_pin_v1';
+  const THEME_STORAGE_KEY = 'oculer_kumbara_theme_v1';
+  const GHOSTS_STORAGE_KEY = 'oculer_kumbara_ghosts_v1';
 
   // Runtime state
   let state = null;
@@ -167,6 +169,49 @@
     if (isSharedLinkMode) return false;
     if (!isReadonly()) return true;
     return !Boolean(evt && evt.lockMemberPayments);
+  }
+
+  // ---------- Theme (Light / Dark) & Floating Ghosts Toggle ----------
+  function applyTheme(theme) {
+    const isDark = theme === 'dark';
+    document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+    try { localStorage.setItem(THEME_STORAGE_KEY, isDark ? 'dark' : 'light'); } catch (_) {}
+
+    const meta = document.getElementById('themeColorMeta');
+    if (meta) meta.setAttribute('content', isDark ? '#121015' : '#E05A47');
+
+    const ico = document.getElementById('themeToggleIco');
+    const lbl = document.getElementById('themeToggleLabel');
+    const mob = document.getElementById('mobileThemeBtn');
+    if (ico) ico.textContent = isDark ? '☀️' : '🌙';
+    if (lbl) lbl.textContent = isDark ? 'Açık Tema' : 'Karanlık Tema';
+    if (mob) mob.textContent = isDark ? '☀️' : '🌙';
+  }
+
+  function initTheme() {
+    let saved = null;
+    try { saved = localStorage.getItem(THEME_STORAGE_KEY); } catch (_) {}
+    if (saved === 'dark' || saved === 'light') {
+      applyTheme(saved);
+    } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+      applyTheme('dark');
+    } else {
+      applyTheme('light');
+    }
+  }
+
+  function applyGhostsVisibility(enabled) {
+    const stage = document.getElementById('ghostStage');
+    const btn = document.getElementById('ghostToggleBtn');
+    if (stage) stage.classList.toggle('hidden', !enabled);
+    if (btn) btn.classList.toggle('muted-off', !enabled);
+    try { localStorage.setItem(GHOSTS_STORAGE_KEY, enabled ? 'on' : 'off'); } catch (_) {}
+  }
+
+  function initGhostsPreference() {
+    let saved = 'on';
+    try { saved = localStorage.getItem(GHOSTS_STORAGE_KEY) || 'on'; } catch (_) {}
+    applyGhostsVisibility(saved !== 'off');
   }
 
   // ---------- Brand Micro-Animations: 👻 Floating Ghosts, Count-Up, Confetti ----------
@@ -2277,6 +2322,27 @@
       });
     }
 
+    // Theme Toggle (Desktop Sidebar + Mobile Header)
+    const toggleThemeHandler = () => {
+      const cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+      applyTheme(cur === 'dark' ? 'light' : 'dark');
+    };
+    const themeBtn = document.getElementById('themeToggleBtn');
+    const mobileThemeBtn = document.getElementById('mobileThemeBtn');
+    if (themeBtn) themeBtn.addEventListener('click', toggleThemeHandler);
+    if (mobileThemeBtn) mobileThemeBtn.addEventListener('click', toggleThemeHandler);
+
+    // Floating Ghosts On/Off Toggle
+    const ghostToggleBtn = document.getElementById('ghostToggleBtn');
+    if (ghostToggleBtn) {
+      ghostToggleBtn.addEventListener('click', () => {
+        const stage = document.getElementById('ghostStage');
+        const currentlyHidden = stage && stage.classList.contains('hidden');
+        applyGhostsVisibility(currentlyHidden);
+        showToast(currentlyHidden ? '👻 Uçuşan hayaletler açıldı!' : '👻 Arka plan hayaletleri gizlendi.');
+      });
+    }
+
     // Duplicate Event
     document.getElementById('duplicateEventBtn').addEventListener('click', () => {
       const current = getActiveEvent();
@@ -3012,7 +3078,9 @@
   }
 
   // ---------- Init ----------
+  initTheme();
   initFloatingGhosts();
+  initGhostsPreference();
   loadState();
   bindEvents();
   renderAll();
