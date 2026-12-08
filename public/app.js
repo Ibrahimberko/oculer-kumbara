@@ -42,8 +42,7 @@
       color: '#4F6BED',
       members: [
         { id: 'm-oguzhan', name: 'Oğuzhan', weight: 0.5 },
-        { id: 'm-hakan', name: 'Hakan', weight: 0.5 },
-        { id: 'm-orhan', name: 'Orhan', weight: 0.5 }
+        { id: 'm-hakan', name: 'Hakan', weight: 0.5 }
       ]
     }
   ];
