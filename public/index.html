@@ -1,29 +1,34 @@
 <!DOCTYPE html>
-<html lang="tr">
+<html lang="tr" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#E05A47" id="themeColorMeta" />
+  <meta name="theme-color" content="#09090B" id="themeColorMeta" />
   <title>Öcüler Kumbara — Doğum Günü Hediye Paylaşımı</title>
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="apple-touch-icon" href="icon.svg" />
   <link rel="manifest" href="manifest.json" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
-  <script>
-    (function(){try{var t=localStorage.getItem('oculer_kumbara_theme_v1');if(t==='dark'||(!t&&window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.setAttribute('data-theme','dark');}}catch(e){}})();
-  </script>
 </head>
 <body>
-  <!-- Floating 👻 Ghosts Ambient Layer -->
+  <!-- Breathing Mesh Gradient / Aurora Glow Layer -->
+  <div class="aurora-bg" aria-hidden="true">
+    <span class="aurora-orb orb-purple"></span>
+    <span class="aurora-orb orb-pink"></span>
+    <span class="aurora-orb orb-orange"></span>
+    <span class="aurora-orb orb-cyan"></span>
+  </div>
+
+  <!-- Interactive Floating Cute Ghosts Layer -->
   <div id="ghostStage" class="ghost-stage" aria-hidden="true"></div>
 
   <!-- Celebration Confetti Overlay -->
   <canvas id="confettiCanvas" class="confetti-canvas" aria-hidden="true"></canvas>
 
-  <!-- Live Cloud & Read-Only Top Bar (Compact) -->
+  <!-- Live Cloud & Read-Only Top Bar (Slim, Non-Sticky) -->
   <div id="readonlyBanner" class="readonly-banner hidden">
     <div class="readonly-banner-inner">
       <div class="readonly-badge">
@@ -32,12 +37,24 @@
         <span id="cloudSyncPill" class="sync-pill hidden"></span>
       </div>
       <div class="readonly-actions">
-        <button id="cloudRefreshBtn" class="btn btn-xs btn-ghost-light hidden" type="button" title="Buluttan yenile">🔄 <span class="hide-xs">Yenile</span></button>
-        <button id="cloudSaveBtn" class="btn btn-xs btn-save-live hidden" type="button">☁️ Kaydet</button>
-        <button id="openAdminLoginBtn" class="btn btn-xs btn-light hidden" type="button">🔐 Yönetici</button>
-        <button id="adminLogoutBtn" class="btn btn-xs btn-ghost-light hidden" type="button" title="Yönetici çıkışı">🔒 <span class="hide-xs">Çıkış</span></button>
-        <button id="exitPreviewBtn" class="btn btn-xs btn-ghost-light hidden" type="button">Yöneticiye Dön</button>
-        <button id="copySharedToLocalBtn" class="btn btn-xs btn-light hidden" type="button">Kumbarama Aktar</button>
+        <button id="cloudRefreshBtn" class="btn btn-xs btn-ghost hidden" type="button" title="Buluttan yenile">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+          <span class="hide-xs">Yenile</span>
+        </button>
+        <button id="cloudSaveBtn" class="btn btn-xs btn-primary hidden" type="button">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>
+          <span>Kaydet</span>
+        </button>
+        <button id="openAdminLoginBtn" class="btn btn-xs btn-outline hidden" type="button">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <span>Yönetici</span>
+        </button>
+        <button id="adminLogoutBtn" class="btn btn-xs btn-ghost hidden" type="button" title="Yönetici çıkışı">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>
+          <span class="hide-xs">Çıkış</span>
+        </button>
+        <button id="exitPreviewBtn" class="btn btn-xs btn-outline hidden" type="button">Yöneticiye Dön</button>
+        <button id="copySharedToLocalBtn" class="btn btn-xs btn-outline hidden" type="button">Kumbarama Aktar</button>
       </div>
     </div>
   </div>
@@ -46,55 +63,55 @@
     <!-- Mobile Header -->
     <header class="mobile-header">
       <button id="mobileMenuBtn" class="icon-btn" type="button" aria-label="Menüyü Aç">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
       </button>
       <button id="mobileBrandBtn" class="mobile-brand" type="button" title="Genel Özete Dön">
-        <span class="brand-emoji ghost-bob">👻</span>
+        <span class="brand-emoji ghost-bob" aria-hidden="true">👻</span>
         <span class="brand-title">Öcüler Kumbara</span>
       </button>
       <div class="mobile-header-actions">
-        <button id="mobileThemeBtn" class="icon-btn" type="button" aria-label="Tema Değiştir" title="Karanlık / Açık Tema">🌙</button>
-        <button id="mobileShareBtn" class="btn btn-xs btn-primary" type="button" title="PNG Görsel Kart Oluştur">🖼️ PNG</button>
+        <button id="mobileShareBtn" class="btn btn-xs btn-primary btn-shimmer" type="button" title="PNG Görsel Kart Oluştur">
+          <span>🖼️</span>
+          <span>PNG</span>
+        </button>
       </div>
     </header>
 
     <!-- Sidebar Backdrop for Mobile -->
     <div id="sidebarBackdrop" class="sidebar-backdrop hidden"></div>
 
-    <!-- Sidebar -->
+    <!-- Sidebar (Clean, Single Primary CTA Lives Top-Right) -->
     <aside id="sidebar" class="sidebar">
       <div class="sidebar-top">
-        <div class="brand" id="brandLogoBtn" title="Öcüler Kumbara 👻">
+        <div class="brand" id="brandLogoBtn" title="Öcüler Kumbara — Genel Özet">
           <div class="brand-logo brand-logo-ghost" aria-hidden="true">
             <span class="ghost-bob">👻</span>
           </div>
           <div>
             <h1 class="brand-name">Öcüler Kumbara</h1>
-            <p class="brand-sub">Doğum Günü Hediye Takibi</p>
+            <p class="brand-sub">Ortak Kasa &amp; Hediye Takibi</p>
           </div>
         </div>
-
-        <button id="newEventBtn" class="btn btn-primary btn-block admin-only" type="button">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-          Yeni Doğum Günü
-        </button>
       </div>
 
       <div class="sidebar-section">
         <button id="sidebarOverviewBtn" class="sidebar-overview-btn active" type="button">
           <div class="event-item-top">
-            <span class="event-item-title">📊 Genel Özet</span>
-            <span id="sidebarOverviewStatus" class="mini-status pending">Tüm Hesap</span>
+            <span class="event-item-title with-ico">
+              <span>📊</span>
+              <span>Genel Özet</span>
+            </span>
+            <span id="sidebarOverviewStatus" class="mini-status pending">Özet</span>
           </div>
           <div class="event-item-meta">
             <span>Tüm doğum günleri</span>
-            <span id="sidebarOverviewTotal">₺0</span>
+            <span id="sidebarOverviewTotal" class="num">₺0</span>
           </div>
         </button>
 
         <div class="section-label">
-          <span>Doğum Günü Arşivi</span>
-          <span id="eventCountBadge" class="count-pill">0</span>
+          <span>🎂 Doğum Günü Arşivi</span>
+          <span id="eventCountBadge" class="count-pill num">0</span>
         </div>
         <div id="eventList" class="event-list"></div>
       </div>
@@ -110,14 +127,13 @@
         </button>
         <button id="openBackupBtn" class="sidebar-nav-btn admin-only" type="button">
           <span class="nav-ico">☁️</span>
-          <span>Yedekle / Yayınlama Rehberi</span>
+          <span>Yedekle / İçe Aktar</span>
         </button>
         <div class="sidebar-pref-row">
-          <button id="themeToggleBtn" class="sidebar-nav-btn pref-btn" type="button">
-            <span class="nav-ico" id="themeToggleIco">🌙</span>
-            <span id="themeToggleLabel">Karanlık Tema</span>
+          <button id="ghostToggleBtn" class="sidebar-nav-btn pref-btn" type="button" title="Uçuşan hayaletleri aç / kapat" aria-label="Uçuşan hayaletleri aç veya kapat">
+            <span class="nav-ico">👻</span>
+            <span id="ghostToggleLabel">Hayaletler: Açık</span>
           </button>
-          <button id="ghostToggleBtn" class="icon-btn" type="button" title="Uçuşan Hayaletleri Aç / Kapat" aria-label="Uçuşan Hayaletleri Aç veya Kapat">👻</button>
         </div>
       </div>
     </aside>
@@ -127,97 +143,109 @@
       <div id="mainContainer" class="main-container">
         <!-- ==================== OVERVIEW VIEW (ALL BIRTHDAYS) ==================== -->
         <div id="overviewView" class="view-stack">
-          <section class="card hero-card overview-hero-card">
-            <div class="hero-top">
-              <div class="hero-kicker-row">
-                <div class="hero-kicker">
-                  <span class="kicker-pill" id="overviewStatusPill">📊 Tüm Doğum Günleri</span>
-                  <span class="kicker-date" id="overviewCountMeta">0 etkinlik</span>
-                </div>
-                <div class="hero-top-actions admin-only">
-                  <button id="overviewNewEventBtn" class="btn btn-sm btn-primary" type="button">+ Yeni Doğum Günü</button>
-                </div>
+          <!-- Vibrant Glass Hero Header (Single Primary CTA with Shimmer) -->
+          <header class="card overview-hero-card page-header">
+            <div class="page-header-left">
+              <div class="hero-kicker">
+                <span class="kicker-pill" id="overviewStatusPill">🎉 Genel Mahsup</span>
+                <span class="kicker-date" id="overviewCountMeta">0 etkinlik</span>
               </div>
-              <div class="hero-title-area">
-                <div class="hero-title-readonly overview-title">Genel Hesap Özeti</div>
-                <p class="overview-lead">Tüm doğum günlerindeki ödenmemiş pay ve peşin harcamaların güncel net mahsuplaşması</p>
-              </div>
+              <h2 class="page-title">Genel Hesap Özeti</h2>
+              <p class="overview-lead">Tüm doğum günlerindeki ödenmemiş pay ve peşin harcamaların güncel net mahsuplaşması</p>
             </div>
-          </section>
+            <div class="page-header-actions admin-only">
+              <button id="overviewNewEventBtn" class="btn btn-primary btn-shimmer" type="button">
+                <span>🎂</span>
+                <span>+ Yeni Doğum Günü</span>
+              </button>
+            </div>
+          </header>
 
-          <!-- Combined Net Settlement: Who Owes Whom Across ALL Birthdays -->
-          <section class="card settlement-card overview-settlement-card">
+          <!-- Combined Net Settlement Table: Who Owes Whom Across ALL Birthdays -->
+          <section class="card settlement-card">
             <div class="card-header-row">
               <div>
-                <h2 class="card-title">💸 Kim Kime Ne Kadar Borçlu?</h2>
-                <p class="card-subtitle" id="overviewSettlementSub">Tüm doğum günleri birleştirilip yapılan ödemeler düşüldükten sonraki güncel net tablo</p>
+                <h3 class="card-title with-ico">
+                  <span>💸</span>
+                  <span>Kim Kime Ne Kadar Borçlu?</span>
+                </h3>
+                <p class="card-subtitle" id="overviewSettlementSub">Ödeme yaptığınızda "Ödeme Gir" tuşuyla kısmi veya tam tutar girin — kalan borçtan otomatik düşer</p>
               </div>
               <div class="table-controls">
-                <button id="openAllPaymentsBtn" class="btn btn-xs btn-secondary" type="button">📊 Tüm Ödemeleri Görüntüle</button>
+                <button id="openAllPaymentsBtn" class="btn btn-xs btn-secondary" type="button">
+                  <span>📊</span>
+                  <span id="openAllPaymentsLabel">Tüm Ödemeleri Görüntüle</span>
+                </button>
                 <label class="toggle-inline admin-only" title="Grup üyelerinin ödeme girişini kilitle">
                   <input id="lockOverviewPayToggle" type="checkbox" />
-                  <span>🔒 Ödemeyi kilitle</span>
+                  <span>🔒 Kilitle</span>
                 </label>
-                <button id="openManualPaymentBtn" class="btn btn-xs btn-outline admin-only" type="button">+ Manuel Ödeme</button>
+                <button id="openManualPaymentBtn" class="btn btn-xs btn-outline admin-only" type="button">
+                  <span>+ Manuel Ödeme</span>
+                </button>
               </div>
             </div>
-            <div id="overviewSettlementList" class="settlement-list"></div>
+            <div id="overviewSettlementList" class="ledger-table"></div>
           </section>
 
-          <!-- Combined KPI Grid -->
+          <!-- Vibrant Neon-Accented KPI Metrics Strip -->
           <section class="kpi-grid">
-            <div class="kpi-card">
+            <div class="kpi-card kpi-purple">
               <span class="kpi-label">Toplam Harcama</span>
-              <strong id="ovKpiTotal" class="kpi-value">₺0,00</strong>
+              <strong id="ovKpiTotal" class="kpi-value num">₺0,00</strong>
               <span id="ovKpiEventsSub" class="kpi-sub">0 doğum günü</span>
             </div>
-            <div class="kpi-card kpi-paid">
+            <div class="kpi-card kpi-emerald">
               <span class="kpi-label">Ödenen Toplam</span>
-              <strong id="ovKpiPaid" class="kpi-value">₺0,00</strong>
+              <strong id="ovKpiPaid" class="kpi-value num tone-green">₺0,00</strong>
               <span id="ovKpiCompletedSub" class="kpi-sub">0 ödeme kaydı</span>
             </div>
-            <div class="kpi-card kpi-remaining">
+            <div class="kpi-card kpi-coral">
               <span class="kpi-label">Kalan Net Borç</span>
-              <strong id="ovKpiRemaining" class="kpi-value">₺0,00</strong>
+              <strong id="ovKpiRemaining" class="kpi-value num tone-rose">₺0,00</strong>
               <span id="ovKpiTransfersSub" class="kpi-sub">0 transfer bekliyor</span>
             </div>
-            <div class="kpi-card kpi-weight">
+            <div class="kpi-card kpi-cyan">
               <span class="kpi-label">Genel Tahsilat</span>
-              <strong id="ovKpiPercent" class="kpi-value">%0</strong>
+              <strong id="ovKpiPercent" class="kpi-value num tone-cyan">%0</strong>
               <span id="ovKpiStatusSub" class="kpi-sub">Genel ilerleme</span>
             </div>
           </section>
 
           <section class="card progress-card">
             <div class="progress-header">
-              <span class="progress-title">Tüm Doğum Günleri Tahsilat İlerlemesi</span>
-              <span id="ovProgressPercent" class="progress-percent">%0</span>
+              <span class="progress-title">🎯 Tahsilat İlerlemesi</span>
+              <span id="ovProgressPercent" class="progress-percent num">%0</span>
             </div>
             <div class="progress-track">
               <div id="ovProgressFill" class="progress-fill" style="width: 0%"></div>
             </div>
           </section>
 
-          <!-- Clickable Birthdays List -->
+          <!-- Clickable Birthdays Archive Grid -->
           <section class="card">
             <div class="card-header-row">
               <div>
-                <h2 class="card-title">🎂 Doğum Günleri</h2>
+                <h3 class="card-title with-ico">
+                  <span>🎂</span>
+                  <span>Doğum Günleri</span>
+                </h3>
                 <p class="card-subtitle">Harcama detaylarını ve pay dağılımını görmek için bir doğum gününe tıklayın</p>
               </div>
             </div>
             <div id="overviewEventsList" class="overview-events-grid"></div>
           </section>
 
-          <!-- Overview PNG Export Card -->
+          <!-- Overview PNG Export Bar -->
           <section id="overviewShareCard" class="card share-card">
             <div class="share-compact-row">
               <div>
-                <h2 class="card-title">Görsel Özet Kartı</h2>
-                <p class="card-subtitle">Tüm doğum günlerinin net borç tablosunu PNG kart olarak indirip paylaşın.</p>
+                <h3 class="card-title with-ico"><span>🖼️</span><span>Görsel Özet Kartı</span></h3>
+                <p class="card-subtitle">Tüm doğum günlerinin güncel net borç tablosunu PNG kart olarak oluşturun.</p>
               </div>
-              <button id="previewOverviewCardBtn" class="btn btn-primary" type="button">
-                <span>🖼️</span> Genel Özet Kartı Oluştur (PNG)
+              <button id="previewOverviewCardBtn" class="btn btn-primary btn-shimmer" type="button">
+                <span>🖼️</span>
+                <span>Genel Özet Kartı Oluştur (PNG)</span>
               </button>
             </div>
           </section>
@@ -225,201 +253,213 @@
 
         <!-- ==================== SINGLE EVENT VIEW ==================== -->
         <div id="eventView" class="view-stack hidden">
-        <!-- Event Hero & Editor Card -->
-        <section class="card hero-card">
-          <div class="hero-top">
-            <div class="hero-kicker-row">
-              <div class="hero-kicker">
-                <button id="backToOverviewBtn" class="back-overview-btn" type="button">← Genel Özet</button>
-                <span class="kicker-pill" id="eventStatusPill">Aktif Etkinlik</span>
-                <span class="kicker-date" id="heroDateDisplay"></span>
+          <!-- Event Hero & Editor Card -->
+          <section class="card hero-card">
+            <div class="hero-top">
+              <div class="hero-kicker-row">
+                <div class="hero-kicker">
+                  <button id="backToOverviewBtn" class="back-overview-btn" type="button">
+                    <svg class="ico-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+                    <span>Genel Özet</span>
+                  </button>
+                  <span class="kicker-pill" id="eventStatusPill">Aktif Etkinlik</span>
+                  <span class="kicker-date num" id="heroDateDisplay"></span>
+                </div>
+                <div class="hero-top-actions admin-only">
+                  <button id="duplicateEventBtn" class="btn btn-xs btn-outline" type="button" title="Bu etkinliği kopyala">Kopyala</button>
+                  <button id="deleteEventBtn" class="btn btn-xs btn-danger-ghost" type="button" title="Etkinliği sil">Sil</button>
+                </div>
               </div>
-              <div class="hero-top-actions admin-only">
-                <button id="duplicateEventBtn" class="btn btn-sm btn-outline" type="button" title="Bu etkinliği kopyala">Kopyala</button>
-                <button id="deleteEventBtn" class="btn btn-sm btn-danger-ghost" type="button" title="Etkinliği sil">Sil</button>
-              </div>
-            </div>
-            <div class="hero-title-area">
-              <input id="eventTitleInput" class="hero-title-input" type="text" placeholder="Örn: İbrahim'in Doğum Günü" aria-label="Etkinlik Başlığı" />
-              <div id="eventTitleReadonly" class="hero-title-readonly hidden"></div>
-            </div>
-          </div>
-
-          <!-- Event Settings Grid (Editable in admin, compact pills in readonly) -->
-          <div id="eventFormGrid" class="event-form-grid">
-            <div class="field">
-              <label for="giftAmountInput" id="giftAmountLabel">Hediye Tutarı (₺)</label>
-              <div class="input-prefix-wrap">
-                <span class="input-prefix">₺</span>
-                <input id="giftAmountInput" type="number" min="0" step="0.01" placeholder="0,00" />
-              </div>
-              <span id="expenseTotalHint" class="field-hint hidden">Harcama kalemlerinden otomatik toplanır</span>
-            </div>
-
-            <div class="field">
-              <label for="eventDateInput">Tarih</label>
-              <input id="eventDateInput" type="date" />
-            </div>
-
-            <div class="field">
-              <label for="giftNameInput">Hediye / Etkinlik Açıklaması</label>
-              <input id="giftNameInput" type="text" placeholder="Örn: Hediye + Pasta..." />
-            </div>
-
-            <div class="field">
-              <label for="ibanInput">IBAN / Alıcı (Opsiyonel)</label>
-              <input id="ibanInput" type="text" placeholder="TR00 ... - Ad Soyad" />
-            </div>
-          </div>
-
-          <!-- Expense Mode Toggle Bar -->
-          <div class="expense-mode-bar admin-only">
-            <div class="expense-mode-left">
-              <span class="field-inline-label">🧾 Harcama &amp; Ödeme Şekli</span>
-              <div class="segmented-control" role="tablist">
-                <button id="expModeSimpleBtn" class="seg-btn active" type="button" data-expense-mode="simple">Tek Tutar (Basit)</button>
-                <button id="expModeMultiBtn" class="seg-btn" type="button" data-expense-mode="detailed">Çoklu Harcama &amp; Kim Ödedi?</button>
-              </div>
-            </div>
-            <span class="helper-chip" id="expenseModeHint">Hediye, pasta vb. ayrı ayrı ödendiyse "Çoklu Harcama" seçin</span>
-          </div>
-
-          <!-- Celebrant Selector Bar -->
-          <div class="celebrant-bar">
-            <div class="celebrant-mode-group">
-              <span class="field-inline-label">🎂 Kimin Doğum Günü?</span>
-              <div class="segmented-control" role="tablist">
-                <button id="modeGroupBtn" class="seg-btn active" type="button" data-mode="group">Gruptan Biri</button>
-                <button id="modeExternalBtn" class="seg-btn" type="button" data-mode="external">Grup Dışından Biri</button>
+              <div class="hero-title-area">
+                <input id="eventTitleInput" class="hero-title-input" type="text" placeholder="Örn: İbrahim'in Doğum Günü" aria-label="Etkinlik Başlığı" />
+                <div id="eventTitleReadonly" class="hero-title-readonly hidden"></div>
               </div>
             </div>
 
-            <div id="celebrantGroupPicker" class="celebrant-picker">
-              <label for="celebrantSelect" class="sr-only">Doğum Günü Sahibi Seç</label>
-              <select id="celebrantSelect" class="select-input"></select>
-              <span class="helper-chip">Seçilen kişinin katsayısı otomatik hariç tutulur</span>
-            </div>
+            <!-- Event Settings Grid -->
+            <div id="eventFormGrid" class="event-form-grid">
+              <div class="field">
+                <label for="giftAmountInput" id="giftAmountLabel">Hediye Tutarı (₺)</label>
+                <div class="input-prefix-wrap">
+                  <span class="input-prefix">₺</span>
+                  <input id="giftAmountInput" class="num" type="number" min="0" step="0.01" placeholder="0,00" />
+                </div>
+                <span id="expenseTotalHint" class="field-hint hidden">Harcama kalemlerinden otomatik toplanır</span>
+              </div>
 
-            <div id="celebrantExternalPicker" class="celebrant-picker hidden">
-              <input id="externalNameInput" class="text-input-sm" type="text" placeholder="Ad Soyad (örn: Ayşe Hanım)" />
-              <span class="helper-chip">Tüm aktif katılımcılara katsayı oranında paylaştırılır</span>
-            </div>
-          </div>
+              <div class="field">
+                <label for="eventDateInput">Tarih</label>
+                <input id="eventDateInput" class="num" type="date" />
+              </div>
 
-          <!-- Readonly Summary Meta -->
-          <div id="readonlyMetaBar" class="readonly-meta-bar hidden"></div>
-        </section>
+              <div class="field">
+                <label for="giftNameInput">Hediye / Etkinlik Açıklaması</label>
+                <input id="giftNameInput" type="text" placeholder="Örn: Hediye + Pasta..." />
+              </div>
 
-        <!-- KPI Stats -->
-        <section class="kpi-grid event-kpi-grid">
-          <div class="kpi-card">
-            <span class="kpi-label">Toplam Hediye</span>
-            <strong id="kpiTotal" class="kpi-value">₺0,00</strong>
-            <span id="kpiUnitMeta" class="kpi-sub">1 katsayı = ₺0,00</span>
-          </div>
-          <div class="kpi-card kpi-weight">
-            <span class="kpi-label">Aktif Toplam Katsayı</span>
-            <strong id="kpiWeight" class="kpi-value">0</strong>
-            <span id="kpiExcludedInfo" class="kpi-sub">Hariç tutulan yok</span>
-          </div>
-          <div class="kpi-card">
-            <span class="kpi-label">Katılan Aile</span>
-            <strong id="kpiFamilyCount" class="kpi-value">0</strong>
-            <span id="kpiFamilySub" class="kpi-sub">Aile bazlı paylaşım</span>
-          </div>
-          <div class="kpi-card kpi-paid">
-            <span class="kpi-label">Peşin Harcama</span>
-            <strong id="kpiOutOfPocket" class="kpi-value">₺0,00</strong>
-            <span id="kpiTransferSub" class="kpi-sub">Ödemeler Ana Sayfadan yapılır</span>
-          </div>
-        </section>
-
-        <!-- Multi-Expense Items & Who Paid Card -->
-        <section id="expensesCard" class="card expenses-card hidden">
-          <div class="card-header-row">
-            <div>
-              <h2 class="card-title">Harcama Kalemleri (Kim Ne Ödedi?)</h2>
-              <p class="card-subtitle">Hediye, pasta, çiçek gibi masrafları ve peşin ödeyen aileleri girin. Tek kalemi birden fazla aileye bölüştürebilirsiniz.</p>
-            </div>
-            <div class="expenses-header-actions admin-only">
-              <button id="addExpenseItemBtn" class="btn btn-sm btn-primary" type="button">+ Harcama Kalemi Ekle</button>
-            </div>
-          </div>
-
-          <div id="expensesList" class="expenses-list"></div>
-
-          <div id="expensesSummaryBar" class="expenses-summary-bar"></div>
-        </section>
-
-        <!-- Family Toggles (Main + Extra Guest Families for this birthday) -->
-        <section class="card participants-card admin-only">
-          <div class="card-header-row">
-            <div>
-              <h2 class="card-title">Bu Doğum Gününe Katılan Aileler</h2>
-              <p class="card-subtitle">Ana ekip otomatik seçilidir. Bu doğum gününe özel ekstra aileleri tikleyerek açabilirsiniz.</p>
-            </div>
-            <button id="quickAddExtraFamilyBtn" class="btn btn-sm btn-secondary" type="button">+ Ekstra Aile Ekle</button>
-          </div>
-          <div id="familyToggleGrid" class="family-toggle-grid"></div>
-        </section>
-
-        <!-- Payment Breakdown Table / Cards -->
-        <section class="card payments-card">
-          <div class="card-header-row">
-            <div>
-              <h2 class="card-title">Aile Bazlı Pay Tablosu</h2>
-              <p class="card-subtitle" id="paymentsSubtitle">Her ailenin aktif katsayı oranına göre bu doğum günündeki payı</p>
-            </div>
-            <div class="table-controls">
-              <label class="toggle-inline admin-only" title="Tutarları tam TL'ye yuvarla">
-                <input id="roundToggle" type="checkbox" />
-                <span>Tam TL yuvarla</span>
-              </label>
-            </div>
-          </div>
-
-          <div id="paymentsList" class="payments-list"></div>
-
-          <div class="payments-footer-total">
-            <div class="footer-total-left">
-              <strong>ETKİNLİK TOPLAMI</strong>
-              <span id="footerWeightSummary" class="muted">0 katsayı</span>
-            </div>
-            <div class="footer-total-right">
-              <div class="footer-stat">
-                <span class="footer-stat-label">Toplam</span>
-                <strong id="footerGrandTotal">₺0,00</strong>
+              <div class="field">
+                <label for="ibanInput">IBAN / Alıcı (Opsiyonel)</label>
+                <input id="ibanInput" type="text" placeholder="TR00 ... - Ad Soyad" />
               </div>
             </div>
-          </div>
-        </section>
 
-        <!-- Settlement Transfers Card (Breakdown for this birthday; actual payments happen on Overview) -->
-        <section id="settlementCard" class="card settlement-card hidden">
-          <div class="card-header-row">
-            <div>
-              <h2 class="card-title">💸 Kim Kime Ne Kadar Ödeyecek?</h2>
-              <p class="card-subtitle">Bu doğum gününün mahsup dağılımı — kısmi veya tam ödemeler <strong>Genel Özet</strong> ana sayfasından girilir</p>
+            <!-- Expense Mode Toggle Bar -->
+            <div class="expense-mode-bar admin-only">
+              <div class="expense-mode-left">
+                <span class="field-inline-label">Harcama &amp; Ödeme Şekli</span>
+                <div class="segmented-control" role="tablist">
+                  <button id="expModeSimpleBtn" class="seg-btn active" type="button" data-expense-mode="simple">Tek Tutar (Basit)</button>
+                  <button id="expModeMultiBtn" class="seg-btn" type="button" data-expense-mode="detailed">Çoklu Harcama &amp; Kim Ödedi?</button>
+                </div>
+              </div>
+              <span class="helper-chip" id="expenseModeHint">Hediye, pasta vb. ayrı ayrı ödendiyse "Çoklu Harcama" seçin</span>
             </div>
-            <div class="table-controls">
-              <button id="goToOverviewPayBtn" class="btn btn-xs btn-primary" type="button">💳 Ana Sayfadan Öde →</button>
-            </div>
-          </div>
-          <div id="settlementList" class="settlement-list"></div>
-        </section>
 
-        <!-- PNG Card Export Bar -->
-        <section id="eventShareCard" class="card share-card">
-          <div class="share-compact-row">
-            <div>
-              <h2 class="card-title">Görsel Özet Kartı</h2>
-              <p class="card-subtitle">Bu doğum gününün özet tablosunu Canva kalitesinde PNG görsel olarak oluşturun.</p>
+            <!-- Celebrant Selector Bar -->
+            <div class="celebrant-bar">
+              <div class="celebrant-mode-group">
+                <span class="field-inline-label">Kimin Doğum Günü?</span>
+                <div class="segmented-control" role="tablist">
+                  <button id="modeGroupBtn" class="seg-btn active" type="button" data-mode="group">Gruptan Biri</button>
+                  <button id="modeExternalBtn" class="seg-btn" type="button" data-mode="external">Grup Dışından Biri</button>
+                </div>
+              </div>
+
+              <div id="celebrantGroupPicker" class="celebrant-picker">
+                <label for="celebrantSelect" class="sr-only">Doğum Günü Sahibi Seç</label>
+                <select id="celebrantSelect" class="select-input"></select>
+                <span class="helper-chip">Seçilen kişinin katsayısı otomatik hariç tutulur</span>
+              </div>
+
+              <div id="celebrantExternalPicker" class="celebrant-picker hidden">
+                <input id="externalNameInput" class="text-input-sm" type="text" placeholder="Ad Soyad (örn: Ayşe Hanım)" />
+                <span class="helper-chip">Tüm aktif katılımcılara katsayı oranında paylaştırılır</span>
+              </div>
             </div>
-            <button id="previewCardBtn" class="btn btn-primary" type="button">
-              <span>🖼️</span> Görsel Kart Oluştur (PNG)
-            </button>
-          </div>
-        </section>
+
+            <!-- Readonly Summary Meta -->
+            <div id="readonlyMetaBar" class="readonly-meta-bar hidden"></div>
+          </section>
+
+          <!-- KPI Stats -->
+          <section class="kpi-grid event-kpi-grid">
+            <div class="kpi-card kpi-purple">
+              <span class="kpi-label">Toplam Hediye</span>
+              <strong id="kpiTotal" class="kpi-value num">₺0,00</strong>
+              <span id="kpiUnitMeta" class="kpi-sub num">1 katsayı = ₺0,00</span>
+            </div>
+            <div class="kpi-card kpi-cyan">
+              <span class="kpi-label">Aktif Toplam Katsayı</span>
+              <strong id="kpiWeight" class="kpi-value num tone-cyan">0</strong>
+              <span id="kpiExcludedInfo" class="kpi-sub">Hariç tutulan yok</span>
+            </div>
+            <div class="kpi-card kpi-coral">
+              <span class="kpi-label">Katılan Aile</span>
+              <strong id="kpiFamilyCount" class="kpi-value num">0</strong>
+              <span id="kpiFamilySub" class="kpi-sub">Aile bazlı paylaşım</span>
+            </div>
+            <div class="kpi-card kpi-emerald">
+              <span class="kpi-label">Peşin Harcama</span>
+              <strong id="kpiOutOfPocket" class="kpi-value num tone-green">₺0,00</strong>
+              <span id="kpiTransferSub" class="kpi-sub">Ödemeler Ana Sayfadan yapılır</span>
+            </div>
+          </section>
+
+          <!-- Multi-Expense Items & Who Paid Card -->
+          <section id="expensesCard" class="card expenses-card hidden">
+            <div class="card-header-row">
+              <div>
+                <h3 class="card-title">Harcama Kalemleri (Kim Ne Ödedi?)</h3>
+                <p class="card-subtitle">Hediye, pasta, çiçek gibi masrafları ve peşin ödeyen aileleri girin. Tek kalemi birden fazla aileye bölüştürebilirsiniz.</p>
+              </div>
+              <div class="expenses-header-actions admin-only">
+                <button id="addExpenseItemBtn" class="btn btn-xs btn-primary" type="button">
+                  <svg class="ico-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                  <span>Harcama Kalemi Ekle</span>
+                </button>
+              </div>
+            </div>
+
+            <div id="expensesList" class="expenses-list"></div>
+
+            <div id="expensesSummaryBar" class="expenses-summary-bar"></div>
+          </section>
+
+          <!-- Family Toggles -->
+          <section class="card participants-card admin-only">
+            <div class="card-header-row">
+              <div>
+                <h3 class="card-title">Bu Doğum Gününe Katılan Aileler</h3>
+                <p class="card-subtitle">Ana ekip otomatik seçilidir. Bu doğum gününe özel ekstra aileleri tikleyerek açabilirsiniz.</p>
+              </div>
+              <button id="quickAddExtraFamilyBtn" class="btn btn-xs btn-outline" type="button">+ Ekstra Aile Ekle</button>
+            </div>
+            <div id="familyToggleGrid" class="family-toggle-grid"></div>
+          </section>
+
+          <!-- Family Share Breakdown Table -->
+          <section class="card payments-card">
+            <div class="card-header-row">
+              <div>
+                <h3 class="card-title">Aile Bazlı Pay Tablosu</h3>
+                <p class="card-subtitle" id="paymentsSubtitle">Her ailenin aktif katsayı oranına göre bu doğum günündeki payı</p>
+              </div>
+              <div class="table-controls">
+                <label class="toggle-inline admin-only" title="Tutarları tam TL'ye yuvarla">
+                  <input id="roundToggle" type="checkbox" />
+                  <span>Tam TL yuvarla</span>
+                </label>
+              </div>
+            </div>
+
+            <div id="paymentsList" class="ledger-table"></div>
+
+            <div class="payments-footer-total">
+              <div class="footer-total-left">
+                <strong>ETKİNLİK TOPLAMI</strong>
+                <span id="footerWeightSummary" class="muted num">0 katsayı</span>
+              </div>
+              <div class="footer-total-right">
+                <div class="footer-stat">
+                  <span class="footer-stat-label">Toplam</span>
+                  <strong id="footerGrandTotal" class="num">₺0,00</strong>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Settlement Transfers Card (Per-birthday breakdown) -->
+          <section id="settlementCard" class="card settlement-card hidden">
+            <div class="card-header-row">
+              <div>
+                <h3 class="card-title with-ico">
+                  <span>💸</span>
+                  <span>Kim Kime Ne Kadar Ödeyecek?</span>
+                </h3>
+                <p class="card-subtitle">Bu doğum gününün mahsup dağılımı — kısmi veya tam ödemeler <strong>Genel Özet</strong> ana sayfasından girilir</p>
+              </div>
+              <div class="table-controls">
+                <button id="goToOverviewPayBtn" class="btn btn-xs btn-primary" type="button">
+                  <span>💳 Ana Sayfadan Öde →</span>
+                </button>
+              </div>
+            </div>
+            <div id="settlementList" class="ledger-table"></div>
+          </section>
+
+          <!-- PNG Card Export Bar -->
+          <section id="eventShareCard" class="card share-card">
+            <div class="share-compact-row">
+              <div>
+                <h3 class="card-title with-ico"><span>🖼️</span><span>Görsel Özet Kartı</span></h3>
+                <p class="card-subtitle">Bu doğum gününün özet tablosunu yüksek çözünürlüklü PNG görsel olarak oluşturun.</p>
+              </div>
+              <button id="previewCardBtn" class="btn btn-primary btn-shimmer" type="button">
+                <span>🖼️</span>
+                <span>Görsel Kart Oluştur (PNG)</span>
+              </button>
+            </div>
+          </section>
         </div>
       </div>
     </main>
@@ -434,7 +474,9 @@
           <h2 id="familiesModalTitle">Aile &amp; Katsayı Havuzu</h2>
           <p class="modal-sub">Ana 4 aileyi düzenleyebilir veya doğum günlerine özel açıp kapatabileceğiniz ekstra aileler ekleyebilirsiniz.</p>
         </div>
-        <button class="icon-btn" type="button" data-close-modal="familiesModal" aria-label="Kapat">✕</button>
+        <button class="icon-btn" type="button" data-close-modal="familiesModal" aria-label="Kapat">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
       <div class="modal-body">
         <div class="modal-toolbar">
@@ -442,7 +484,6 @@
           <button id="resetDefaultFamiliesBtn" class="btn btn-ghost btn-sm" type="button">Ana 4 Aileyi Varsayılana Döndür</button>
         </div>
 
-        <!-- Inline Add/Edit Family Form -->
         <div id="familyEditorBox" class="editor-box hidden">
           <h3 id="familyEditorTitle">Yeni Ekstra Aile</h3>
           <div class="editor-row">
@@ -459,14 +500,14 @@
             </div>
             <div class="field">
               <label for="editFamilyColor">Renk Etiketi</label>
-              <input id="editFamilyColor" type="color" value="#6C63FF" class="color-input" />
+              <input id="editFamilyColor" type="color" value="#6366F1" class="color-input" />
             </div>
           </div>
 
           <div class="members-editor">
             <div class="members-editor-header">
               <label>Kişiler ve Katsayılar</label>
-              <button id="addMemberRowBtn" class="btn btn-xs btn-secondary" type="button">+ Kişi Ekle</button>
+              <button id="addMemberRowBtn" class="btn btn-xs btn-outline" type="button">+ Kişi Ekle</button>
             </div>
             <div id="memberRowsContainer" class="member-rows-container"></div>
           </div>
@@ -488,51 +529,52 @@
     <div class="modal-panel modal-md">
       <div class="modal-header">
         <div>
-          <h2 id="cardModalTitle">WhatsApp Görsel Kartı</h2>
-          <p class="modal-sub">Canva kalitesinde hazırlanan bu kartı indirip doğrudan WhatsApp grubuna atabilirsiniz.</p>
+          <h2 id="cardModalTitle">Görsel Özet Kartı</h2>
+          <p class="modal-sub">Bu kartı PNG olarak indirip veya kopyalayıp grubunuzda paylaşabilirsiniz.</p>
         </div>
-        <button class="icon-btn" type="button" data-close-modal="cardModal" aria-label="Kapat">✕</button>
+        <button class="icon-btn" type="button" data-close-modal="cardModal" aria-label="Kapat">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
       <div class="modal-body card-preview-body">
         <div class="canvas-wrap">
           <canvas id="shareCardCanvas" width="1080" height="1350"></canvas>
         </div>
         <div class="card-modal-actions">
-          <button id="downloadPngBtn" class="btn btn-primary" type="button">⬇️ PNG Olarak İndir</button>
-          <button id="copyPngBtn" class="btn btn-secondary" type="button">📋 Görseli Kopyala</button>
+          <button id="downloadPngBtn" class="btn btn-primary" type="button">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+            <span>PNG İndir</span>
+          </button>
+          <button id="copyPngBtn" class="btn btn-outline" type="button">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+            <span>Görseli Kopyala</span>
+          </button>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- MODAL: Backup & Live Hosting Guide -->
+  <!-- MODAL: Backup & Import -->
   <div id="backupModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="backupModalTitle">
     <div class="modal-backdrop" data-close-modal="backupModal"></div>
     <div class="modal-panel modal-md">
       <div class="modal-header">
         <div>
-          <h2 id="backupModalTitle">Yedekleme &amp; Ücretsiz Web Linki Rehberi</h2>
-          <p class="modal-sub">Verilerinizi yedekleyin veya uygulamayı ücretsiz yayınlayıp gruba canlı link verin.</p>
+          <h2 id="backupModalTitle">Veri Yedekleme</h2>
+          <p class="modal-sub">Tüm doğum günü arşivinizi, aile havuzunuzu ve ödeme kayıtlarınızı tek JSON dosyasında yedekleyin.</p>
         </div>
-        <button class="icon-btn" type="button" data-close-modal="backupModal" aria-label="Kapat">✕</button>
+        <button class="icon-btn" type="button" data-close-modal="backupModal" aria-label="Kapat">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
       <div class="modal-body">
-        <div class="guide-box">
-          <h3>🌐 WhatsApp'tan Tıklanabilir Salt-Okunur Link Nasıl Paylaşılır?</h3>
-          <ol class="guide-steps">
-            <li><strong>oculer-kumbara</strong> klasörünü <a href="https://app.netlify.com/drop" target="_blank" rel="noopener">Netlify Drop</a> sayfasına sürükleyip bırakın (ücretsiz, 10 saniye) veya GitHub Pages'e yükleyin.</li>
-            <li>Size verilen web adresini kendi telefonunuzda / bilgisayarınızda açıp düzenlemelerinizi yapın.</li>
-            <li>Ödeme güncelledikçe <strong>"Salt-Okunur Link Kopyala"</strong> butonuna tıklayıp WhatsApp grubuna atın. Grup üyeleri linke tıkladığında sadece güzel özet ekranını görür, rakamları değiştiremez.</li>
-          </ol>
-        </div>
-
         <div class="backup-actions-box">
-          <h3>💾 Veri Yedekleme (JSON)</h3>
-          <p class="muted">Tüm doğum günü arşivinizi ve aile havuzunuzu tek dosya olarak yedekleyip başka cihaza aktarabilirsiniz.</p>
+          <h3>JSON Yedek Dosyası</h3>
+          <p class="muted">Mevcut tüm verileri dışa aktarabilir veya daha önce aldığınız bir yedeği geri yükleyebilirsiniz.</p>
           <div class="backup-btn-row">
-            <button id="exportJsonBtn" class="btn btn-secondary btn-sm" type="button">⬇️ Yedeği İndir (.json)</button>
+            <button id="exportJsonBtn" class="btn btn-primary btn-sm" type="button">Yedeği İndir (.json)</button>
             <label class="btn btn-outline btn-sm file-btn">
-              ⬆️ Yedek Yükle (.json)
+              Yedek Yükle (.json)
               <input id="importJsonInput" type="file" accept=".json" hidden />
             </label>
           </div>
@@ -547,10 +589,12 @@
     <div class="modal-panel modal-sm">
       <div class="modal-header">
         <div>
-          <h2 id="adminLoginTitle">🔐 Yönetici Girişi</h2>
-          <p class="modal-sub">Düzenleme ve ödeme işaretleme yetkisini açmak için yönetici PIN kodunuzu girin.</p>
+          <h2 id="adminLoginTitle">Yönetici Girişi</h2>
+          <p class="modal-sub">Doğum günü düzenleme ve ödeme geri alma yetkisi için yönetici PIN kodunuzu girin.</p>
         </div>
-        <button class="icon-btn" type="button" data-close-modal="adminLoginModal" aria-label="Kapat">✕</button>
+        <button class="icon-btn" type="button" data-close-modal="adminLoginModal" aria-label="Kapat">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
       <form id="adminLoginForm" class="modal-body pin-form">
         <div class="field">
@@ -579,7 +623,9 @@
           <h2 id="paymentEntryTitle">💳 Ödeme Gir</h2>
           <p id="paymentEntrySub" class="modal-sub">Ödediğiniz tutarı girin, kalan borçtan otomatik düşsün.</p>
         </div>
-        <button class="icon-btn" type="button" data-close-modal="paymentEntryModal" aria-label="Kapat">✕</button>
+        <button class="icon-btn" type="button" data-close-modal="paymentEntryModal" aria-label="Kapat">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
       <form id="paymentEntryForm" class="modal-body pin-form">
         <div id="paymentPairBanner" class="payment-pair-banner"></div>
@@ -599,11 +645,11 @@
           <label for="paymentAmountInput">Ödenen Tutar (₺)</label>
           <div class="input-prefix-wrap">
             <span class="input-prefix">₺</span>
-            <input id="paymentAmountInput" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="Örn: 500" required />
+            <input id="paymentAmountInput" class="num" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="Örn: 500" required />
           </div>
           <div id="paymentQuickBtns" class="payment-quick-btns hidden">
-            <button id="payQuickFullBtn" class="btn btn-xs btn-outline" type="button">Tamamını Öde</button>
-            <button id="payQuickHalfBtn" class="btn btn-xs btn-ghost" type="button">Yarısı</button>
+            <button id="payQuickFullBtn" class="btn btn-xs btn-outline num" type="button">Tamamını Öde</button>
+            <button id="payQuickHalfBtn" class="btn btn-xs btn-ghost num" type="button">Yarısı</button>
           </div>
         </div>
 
@@ -616,7 +662,7 @@
 
         <div class="pin-form-actions">
           <button class="btn btn-ghost btn-sm" type="button" data-close-modal="paymentEntryModal">İptal</button>
-          <button id="paymentEntrySubmitBtn" class="btn btn-primary" type="submit">✅ Ödemeyi Kaydet</button>
+          <button id="paymentEntrySubmitBtn" class="btn btn-primary" type="submit">Ödemeyi Kaydet</button>
         </div>
       </form>
     </div>
@@ -629,9 +675,11 @@
       <div class="modal-header">
         <div>
           <h2 id="allPaymentsModalTitle">📊 Tüm Hesap &amp; Ödeme Dökümü</h2>
-          <p id="allPaymentsModalSub" class="modal-sub">En baştan beri kim ne kadar harcama yaptı, ne kadar ödeme yaptı, ne kadar aldı ve kalan net durumu</p>
+          <p id="allPaymentsModalSub" class="modal-sub">En baştan beri yapılan harcamalar, ödemeler ve güncel bakiyeler</p>
         </div>
-        <button class="icon-btn" type="button" data-close-modal="allPaymentsModal" aria-label="Kapat">✕</button>
+        <button class="icon-btn" type="button" data-close-modal="allPaymentsModal" aria-label="Kapat">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
       <div class="modal-body all-payments-body">
         <div class="ledger-section">
@@ -642,14 +690,14 @@
         <div class="ledger-section">
           <div class="ledger-section-head">
             <h3 class="ledger-section-title">🧾 Yapılan Ödemeler Geçmişi</h3>
-            <span id="allPaymentsHistoryCount" class="count-pill">0</span>
+            <span id="allPaymentsHistoryCount" class="count-pill num">0</span>
           </div>
-          <div id="overviewPaymentsHistoryList" class="history-list"></div>
+          <div id="overviewPaymentsHistoryList" class="ledger-table"></div>
         </div>
 
         <div class="ledger-section">
           <h3 class="ledger-section-title">🛍️ Doğum Günlerinde Yapılan Peşin Harcamalar</h3>
-          <div id="allPaymentsExpensesLedger" class="ledger-expenses-list"></div>
+          <div id="allPaymentsExpensesLedger" class="ledger-table"></div>
         </div>
       </div>
     </div>

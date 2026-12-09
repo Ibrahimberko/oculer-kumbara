@@ -4,8 +4,8 @@
   "description": "Ekibimiz için doğum günü hediye paylaşım ve kumbara takibi",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#FAF6F0",
-  "theme_color": "#E05A47",
+  "background_color": "#09090B",
+  "theme_color": "#09090B",
   "icons": [
     {
       "src": "icon.svg",

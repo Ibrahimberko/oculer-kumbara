@@ -48,7 +48,6 @@
   ];
 
   const PIN_STORAGE_KEY = 'oculer_kumbara_admin_pin_v1';
-  const THEME_STORAGE_KEY = 'oculer_kumbara_theme_v1';
   const GHOSTS_STORAGE_KEY = 'oculer_kumbara_ghosts_v1';
 
   // Runtime state
@@ -104,6 +103,27 @@
       : { minimumFractionDigits: 2, maximumFractionDigits: 2 };
     return '₺' + n.toLocaleString('tr-TR', opts);
   }
+
+  function formatTRYHtml(amount, whole) {
+    const str = formatTRY(amount, whole);
+    if (whole) return escapeHtml(str);
+    const commaIdx = str.lastIndexOf(',');
+    if (commaIdx === -1) return escapeHtml(str);
+    return `${escapeHtml(str.slice(0, commaIdx))}<span class="money-cents">${escapeHtml(str.slice(commaIdx))}</span>`;
+  }
+
+  const SVG_ICONS = {
+    ghost: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 10h.01"/><path d="M15 10h.01"/><path d="M12 2a8 8 0 0 0-8 8v12l3-3 2.5 2.5L12 19l2.5 2.5L17 19l3 3V10a8 8 0 0 0-8-8z"/></svg>',
+    arrowRight: '<svg class="ico-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>',
+    chevronRight: '<svg class="ico-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>',
+    check: '<svg class="ico-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+    creditCard: '<svg class="ico-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/></svg>',
+    cake: '<svg class="ico-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-8a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8"/><path d="M4 16s.5-1 2-1 2.5 2 4 2 2.5-2 4-2 2.5 2 4 2 2-1 2-1"/><path d="M2 21h20"/><path d="M7 8v3"/><path d="M12 8v3"/><path d="M17 8v3"/></svg>',
+    gift: '<svg class="ico-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></svg>',
+    landmark: '<svg class="ico-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><line x1="3" x2="21" y1="22" y2="22"/><line x1="6" x2="6" y1="18" y2="11"/><line x1="10" x2="10" y1="18" y2="11"/><line x1="14" x2="14" y1="18" y2="11"/><line x1="18" x2="18" y1="18" y2="11"/><polygon points="12 2 20 7 4 7"/></svg>',
+    receipt: '<svg class="ico-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 17.5v-11"/></svg>',
+    alert: '<svg class="ico-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" x2="12" y1="9" y2="13"/><line x1="12" x2="12.01" y1="17" y2="17"/></svg>'
+  };
 
   function formatTRYPlain(amount, whole) {
     const n = Number(amount) || 0;
@@ -198,40 +218,19 @@
     return !Boolean(state && state.lockOverviewPayments);
   }
 
-  // ---------- Theme (Light / Dark) & Floating Ghosts Toggle ----------
-  function applyTheme(theme) {
-    const isDark = theme === 'dark';
-    document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
-    try { localStorage.setItem(THEME_STORAGE_KEY, isDark ? 'dark' : 'light'); } catch (_) {}
-
-    const meta = document.getElementById('themeColorMeta');
-    if (meta) meta.setAttribute('content', isDark ? '#121015' : '#E05A47');
-
-    const ico = document.getElementById('themeToggleIco');
-    const lbl = document.getElementById('themeToggleLabel');
-    const mob = document.getElementById('mobileThemeBtn');
-    if (ico) ico.textContent = isDark ? '☀️' : '🌙';
-    if (lbl) lbl.textContent = isDark ? 'Açık Tema' : 'Karanlık Tema';
-    if (mob) mob.textContent = isDark ? '☀️' : '🌙';
+  function canDeleteOverviewPayments() {
+    if (isSharedLinkMode) return false;
+    return !isReadonly();
   }
 
-  function initTheme() {
-    let saved = null;
-    try { saved = localStorage.getItem(THEME_STORAGE_KEY); } catch (_) {}
-    if (saved === 'dark' || saved === 'light') {
-      applyTheme(saved);
-    } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
-      applyTheme('dark');
-    } else {
-      applyTheme('light');
-    }
-  }
-
+  // ---------- Floating Ghosts Toggle (Dark-Only Theme) ----------
   function applyGhostsVisibility(enabled) {
     const stage = document.getElementById('ghostStage');
     const btn = document.getElementById('ghostToggleBtn');
+    const lbl = document.getElementById('ghostToggleLabel');
     if (stage) stage.classList.toggle('hidden', !enabled);
     if (btn) btn.classList.toggle('muted-off', !enabled);
+    if (lbl) lbl.textContent = enabled ? 'Hayaletler: Açık' : 'Hayaletler: Kapalı';
     try { localStorage.setItem(GHOSTS_STORAGE_KEY, enabled ? 'on' : 'off'); } catch (_) {}
   }
 
@@ -241,25 +240,75 @@
     applyGhostsVisibility(saved !== 'off');
   }
 
-  // ---------- Brand Micro-Animations: 👻 Floating Ghosts, Count-Up, Confetti ----------
+  // ---------- Brand Micro-Animations: Interactive Cute Ghosts, Count-Up, Confetti ----------
+  let ghostMouseBound = false;
   function initFloatingGhosts() {
     const stage = document.getElementById('ghostStage');
     if (!stage) return;
     const count = 11;
     const html = [];
     for (let i = 0; i < count; i++) {
-      const left = Math.round(((i + 0.5) / count) * 94 + (Math.random() * 5 - 2.5));
-      const size = Math.round(22 + (i % 4) * 7);
-      const dur = (15 + (i % 5) * 3.4).toFixed(1);
-      const sway = (3.4 + (i % 4) * 0.9).toFixed(1);
-      const delay = (-1 * (i * 2.7)).toFixed(1);
+      const left = Math.round(((i + 0.5) / count) * 94 + (Math.random() * 4 - 2));
+      const size = Math.round(24 + (i % 4) * 7);
+      const dur = (16 + (i % 5) * 3.4).toFixed(1);
+      const sway = (3.6 + (i % 4) * 0.9).toFixed(1);
+      const delay = (-1 * (i * 2.8)).toFixed(1);
       const drift = Math.round(16 + (i % 3) * 14);
-      const op = (0.14 + (i % 3) * 0.045).toFixed(2);
+      const op = (0.18 + (i % 3) * 0.05).toFixed(2);
       html.push(
-        `<span class="floating-ghost" style="left:${left}%;font-size:${size}px;--dur:${dur}s;--sway:${sway}s;--delay:${delay}s;--drift:${drift}px;--op:${op}">👻</span>`
+        `<span class="floating-ghost-wrap" style="left:${left}%;font-size:${size}px;--dur:${dur}s;--sway:${sway}s;--delay:${delay}s;--drift:${drift}px;--op:${op}"><span class="floating-ghost">👻</span></span>`
       );
     }
     stage.innerHTML = html.join('');
+
+    if (!ghostMouseBound) {
+      ghostMouseBound = true;
+      let rafPending = false;
+      let lastX = -999;
+      let lastY = -999;
+      window.addEventListener(
+        'mousemove',
+        (e) => {
+          lastX = e.clientX;
+          lastY = e.clientY;
+          if (rafPending) return;
+          rafPending = true;
+          requestAnimationFrame(() => {
+            rafPending = false;
+            const stageEl = document.getElementById('ghostStage');
+            if (!stageEl || stageEl.classList.contains('hidden')) return;
+            const ghosts = stageEl.querySelectorAll('.floating-ghost');
+            const radius = 165;
+            ghosts.forEach((g) => {
+              const r = g.getBoundingClientRect();
+              const cx = r.left + r.width / 2;
+              const cy = r.top + r.height / 2;
+              const dx = cx - lastX;
+              const dy = cy - lastY;
+              const dist = Math.hypot(dx, dy);
+              if (dist < radius && dist > 0.1) {
+                const force = (1 - dist / radius) * 36;
+                const nx = Math.round((dx / dist) * force);
+                const ny = Math.round((dy / dist) * force);
+                const tilt = Math.round((dx / dist) * 16);
+                g.style.setProperty('--mx', `${nx}px`);
+                g.style.setProperty('--my', `${ny}px`);
+                g.style.setProperty('--ms', '1.24');
+                g.style.setProperty('--mr', `${tilt}deg`);
+                g.classList.add('is-near');
+              } else if (g.classList.contains('is-near')) {
+                g.style.setProperty('--mx', '0px');
+                g.style.setProperty('--my', '0px');
+                g.style.setProperty('--ms', '1');
+                g.style.setProperty('--mr', '0deg');
+                g.classList.remove('is-near');
+              }
+            });
+          });
+        },
+        { passive: true }
+      );
+    }
   }
 
   function spawnGhostBurst(x, y, count = 5) {
@@ -270,11 +319,11 @@
       g.style.left = `${x - 12}px`;
       g.style.top = `${y - 12}px`;
       const angle = (-Math.PI / 2) + (Math.random() - 0.5) * 1.8;
-      const dist = 65 + Math.random() * 75;
+      const dist = 60 + Math.random() * 75;
       g.style.setProperty('--bx', `${Math.round(Math.cos(angle) * dist)}px`);
       g.style.setProperty('--by', `${Math.round(Math.sin(angle) * dist)}px`);
       document.body.appendChild(g);
-      setTimeout(() => g.remove(), 1200);
+      setTimeout(() => g.remove(), 1100);
     }
   }
 
@@ -284,9 +333,11 @@
     const nextVal = Number(target) || 0;
     const prevVal = animatedMoneyState[elId];
 
-    if (prevVal === undefined || Math.abs(prevVal - nextVal) < 0.005) {
+    // On first paint, count up from 0 -> target for lively fintech feel!
+    const startVal = prevVal === undefined ? 0 : prevVal;
+    if (Math.abs(startVal - nextVal) < 0.005) {
       animatedMoneyState[elId] = nextVal;
-      el.textContent = formatTRY(nextVal, whole);
+      el.innerHTML = formatTRYHtml(nextVal, whole);
       return;
     }
 
@@ -294,25 +345,62 @@
       cancelAnimationFrame(animatedMoneyRafs[elId]);
     }
 
-    const startVal = prevVal;
     const startTime = performance.now();
-    const duration = 420;
+    const duration = prevVal === undefined ? 620 : 420;
 
     function tick(now) {
       const t = Math.min(1, (now - startTime) / duration);
       const eased = 1 - Math.pow(1 - t, 3);
       const cur = startVal + (nextVal - startVal) * eased;
-      el.textContent = formatTRY(cur, whole);
+      el.innerHTML = formatTRYHtml(cur, whole);
       if (t < 1) {
         animatedMoneyRafs[elId] = requestAnimationFrame(tick);
       } else {
         animatedMoneyState[elId] = nextVal;
-        el.textContent = formatTRY(nextVal, whole);
+        el.innerHTML = formatTRYHtml(nextVal, whole);
         delete animatedMoneyRafs[elId];
       }
     }
 
     animatedMoneyRafs[elId] = requestAnimationFrame(tick);
+  }
+
+  function animatePercent(elId, targetPct) {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    const nextVal = Math.max(0, Math.min(100, Math.round(Number(targetPct) || 0)));
+    const key = `pct:${elId}`;
+    const prevVal = animatedMoneyState[key];
+    const startVal = prevVal === undefined ? 0 : prevVal;
+
+    if (startVal === nextVal) {
+      animatedMoneyState[key] = nextVal;
+      el.textContent = `%${nextVal}`;
+      return;
+    }
+
+    if (animatedMoneyRafs[key]) {
+      cancelAnimationFrame(animatedMoneyRafs[key]);
+    }
+
+    const startTime = performance.now();
+    const duration = prevVal === undefined ? 580 : 380;
+
+    function tick(now) {
+      const t = Math.min(1, (now - startTime) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const cur = Math.round(startVal + (nextVal - startVal) * eased);
+      el.textContent = `%${cur}`;
+      if (t < 1) {
+        animatedMoneyRafs[key] = requestAnimationFrame(tick);
+      } else {
+        animatedMoneyState[key] = nextVal;
+        el.textContent = `%${nextVal}`;
+        delete animatedMoneyRafs[key];
+      }
+    }
+
+    animatedMoneyRafs[key] = requestAnimationFrame(tick);
   }
 
   function triggerCardEntrance() {
@@ -324,7 +412,7 @@
   }
 
   let confettiAnimId = null;
-  function launchConfetti() {
+  function launchConfetti(grand = true) {
     const canvas = document.getElementById('confettiCanvas');
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -337,28 +425,31 @@
 
     if (confettiAnimId) cancelAnimationFrame(confettiAnimId);
 
-    const colors = ['#E05A47', '#F08A4B', '#FFD166', '#1B9966', '#34D399', '#7C5CFC', '#F472B6'];
+    const colors = ['#A855F7', '#EC4899', '#FF5E62', '#FF8C42', '#FBBF24', '#34E89E', '#22D3EE'];
+    const totalCount = grand ? 105 : 58;
     const particles = [];
-    for (let i = 0; i < 95; i++) {
+    for (let i = 0; i < totalCount; i++) {
       const fromLeft = i % 2 === 0;
-      const isGhost = i < 10;
+      const isGhost = grand && i < 8;
       particles.push({
-        x: fromLeft ? W * 0.15 + Math.random() * W * 0.25 : W * 0.6 + Math.random() * W * 0.25,
-        y: H * 0.25 + Math.random() * 80,
-        vx: (Math.random() - 0.5) * 14,
-        vy: -7 - Math.random() * 11,
-        g: 0.32 + Math.random() * 0.12,
+        x: fromLeft ? W * 0.18 + Math.random() * W * 0.25 : W * 0.57 + Math.random() * W * 0.25,
+        y: H * 0.26 + Math.random() * 70,
+        vx: (Math.random() - 0.5) * (grand ? 15 : 12),
+        vy: -7 - Math.random() * (grand ? 11 : 8),
+        g: 0.34 + Math.random() * 0.12,
         drag: 0.985,
-        size: isGhost ? 22 : 7 + Math.random() * 6,
+        size: isGhost ? 22 : 6 + Math.random() * 6,
         color: colors[i % colors.length],
         rot: Math.random() * Math.PI * 2,
-        vrot: (Math.random() - 0.5) * 0.25,
+        vrot: (Math.random() - 0.5) * 0.28,
         isGhost,
         alpha: 1
       });
     }
 
     const start = performance.now();
+    const fadeStart = grand ? 1900 : 1250;
+    const maxDur = grand ? 3400 : 2300;
     function frame(now) {
       const elapsed = now - start;
       ctx.clearRect(0, 0, W, H);
@@ -369,8 +460,8 @@
         p.x += p.vx;
         p.y += p.vy;
         p.rot += p.vrot;
-        if (elapsed > 1900) {
-          p.alpha = Math.max(0, p.alpha - 0.025);
+        if (elapsed > fadeStart) {
+          p.alpha = Math.max(0, p.alpha - 0.03);
         }
         if (p.alpha > 0.02 && p.y < H + 60) {
           alive++;
@@ -390,7 +481,7 @@
           ctx.restore();
         }
       }
-      if (alive > 0 && elapsed < 3600) {
+      if (alive > 0 && elapsed < maxDur) {
         confettiAnimId = requestAnimationFrame(frame);
       } else {
         ctx.clearRect(0, 0, W, H);
@@ -637,21 +728,21 @@
     }
     pill.classList.remove('hidden', 'saved', 'dirty', 'error');
     if (cloudSyncState === 'saving') {
-      pill.textContent = '⏳ Kaydediliyor';
+      pill.textContent = 'Kaydediliyor...';
       pill.title = 'Buluta kaydediliyor...';
       pill.classList.add('dirty');
     } else if (cloudSyncState === 'dirty') {
-      pill.textContent = '● Kaydedilmedi';
+      pill.textContent = 'Kaydedilmedi';
       pill.title = 'Kaydedilmemiş değişiklik var';
       pill.classList.add('dirty');
     } else if (cloudSyncState === 'error') {
-      pill.textContent = '⚠️ Hata';
+      pill.textContent = 'Kayıt hatası';
       pill.title = 'Kayıt hatası — tekrar deneyin';
       pill.classList.add('error');
     } else {
       const ts = formatShortTimeTR(cloudUpdatedAt);
       const fullTs = formatDateTimeTR(cloudUpdatedAt);
-      pill.textContent = ts ? `✓ ${ts}` : '✓ Güncel';
+      pill.textContent = ts ? `Güncel · ${ts}` : 'Güncel';
       pill.title = fullTs ? `Bulutta güncel (${fullTs})` : 'Bulutta güncel';
       pill.classList.add('saved');
     }
@@ -707,7 +798,7 @@
       cloudSyncState = 'saved';
       updateCloudSyncPill();
       if (showFeedback) {
-        showToast('☁️ Kaydedildi ve herkese canlı yayınlandı!');
+        showToast('Kaydedildi ve herkese canlı yayınlandı.');
       }
       return true;
     } catch (_) {
@@ -759,7 +850,7 @@
 
       renderAll();
       if (showFeedback) {
-        showToast('🔄 Güncel veriler buluttan yenilendi!');
+        showToast('Güncel veriler buluttan yenilendi.');
       }
       return true;
     } catch (_) {
@@ -1354,10 +1445,10 @@
     const statusPill = document.getElementById('overviewStatusPill');
     if (statusPill) {
       if (summary.isAllComplete) {
-        statusPill.textContent = '✓ Tüm Hesaplar Kapandı';
+        statusPill.textContent = '🎉 Tüm Hesaplar Kapandı';
         statusPill.classList.add('complete');
       } else {
-        statusPill.textContent = '📊 Genel Mahsup · Tüm Doğum Günleri';
+        statusPill.textContent = '👻 Genel Mahsup';
         statusPill.classList.remove('complete');
       }
     }
@@ -1385,7 +1476,7 @@
       if (summary.transfers.length === 0) {
         settlementList.innerHTML =
           summary.grandTotalSpent > 0
-            ? `<div class="empty-box">🎉 Harika! Tüm doğum günlerinde herkesin hesabı kapandı, kimsenin kimseye borcu yok.</div>`
+            ? `<div class="empty-box">Tüm doğum günlerinde hesaplar kapandı, kimsenin kimseye borcu bulunmuyor.</div>`
             : `<div class="empty-box">Henüz tutar girilmiş bir doğum günü yok.</div>`;
       } else {
         settlementList.innerHTML = summary.transfers
@@ -1398,10 +1489,10 @@
                 : '';
             const partialBadge =
               t.paidOnPair > 0.004
-                ? `<span class="partial-paid-badge">✓ ${escapeHtml(formatTRY(t.paidOnPair, summary.whole))} ödendi</span>`
+                ? `<span class="partial-paid-badge">${SVG_ICONS.check} ${formatTRYHtml(t.paidOnPair, summary.whole)} ödendi</span>`
                 : '';
             const payBtnHtml = allowPay
-              ? `<button class="pay-enter-btn" type="button" data-open-pay-from="${escapeHtml(t.fromId)}" data-open-pay-to="${escapeHtml(t.toId)}" data-open-pay-max="${escapeHtml(t.amount)}">💳 Ödeme Gir</button>`
+              ? `<button class="pay-enter-btn" type="button" data-open-pay-from="${escapeHtml(t.fromId)}" data-open-pay-to="${escapeHtml(t.toId)}" data-open-pay-max="${escapeHtml(t.amount)}"><span>💳</span><span>Ödeme Gir</span></button>`
               : '';
             const flashClass = lastFlashKey === `ov:${t.key}` ? 'just-paid' : '';
             return `
@@ -1412,16 +1503,16 @@
                       <span class="party-dot" style="background:${escapeHtml(t.fromColor)}"></span>
                       ${escapeHtml(t.fromName)}
                     </span>
-                    <span class="transfer-arrow">➔</span>
+                    <span class="transfer-arrow">${SVG_ICONS.arrowRight}</span>
                     <span class="transfer-party">
                       <span class="party-dot" style="background:${escapeHtml(t.toColor)}"></span>
                       ${escapeHtml(t.toName)}
                     </span>
                   </div>
-                  ${srcLabel || partialBadge ? `<div class="transfer-sub-meta">${srcLabel ? `🎂 ${escapeHtml(srcLabel)}` : ''}${partialBadge}</div>` : ''}
+                  ${srcLabel || partialBadge ? `<div class="transfer-sub-meta">${srcLabel ? `<span>🎂 ${escapeHtml(srcLabel)}</span>` : ''}${partialBadge}</div>` : ''}
                 </div>
                 <div class="transfer-right">
-                  <strong class="transfer-amount">${escapeHtml(formatTRY(t.amount, summary.whole))}</strong>
+                  <strong class="transfer-amount num">${formatTRYHtml(t.amount, summary.whole)}</strong>
                   ${payBtnHtml}
                 </div>
               </div>
@@ -1431,15 +1522,15 @@
       }
     }
 
-    const openAllBtn = document.getElementById('openAllPaymentsBtn');
-    if (openAllBtn) {
-      openAllBtn.textContent =
+    const openAllLabel = document.getElementById('openAllPaymentsLabel');
+    if (openAllLabel) {
+      openAllLabel.textContent =
         summary.paymentCount > 0
-          ? `📊 Tüm Ödemeleri Görüntüle (${summary.paymentCount})`
-          : '📊 Tüm Ödemeleri Görüntüle';
+          ? `Tüm Ödemeleri Görüntüle (${summary.paymentCount})`
+          : 'Tüm Ödemeleri Görüntüle';
     }
 
-    // Keep All Payments Modal synced if open (and always populated)
+    // Keep All Payments Modal synced
     renderAllPaymentsModal(summary);
 
     // KPI Cards
@@ -1456,12 +1547,11 @@
     if (ovTrSub) {
       ovTrSub.textContent =
         summary.transfers.length === 0
-          ? 'Tüm hesaplar kapandı!'
+          ? 'Tüm hesaplar kapandı'
           : `${summary.transfers.length} net transfer bekliyor`;
     }
 
-    const ovPct = document.getElementById('ovKpiPercent');
-    if (ovPct) ovPct.textContent = `%${summary.percent}`;
+    animatePercent('ovKpiPercent', summary.percent);
     const ovStatusSub = document.getElementById('ovKpiStatusSub');
     if (ovStatusSub) {
       ovStatusSub.textContent = summary.isAllComplete ? 'Tamamlandı 🎉' : 'Genel tahsilat oranı';
@@ -1472,9 +1562,9 @@
     if (ovProgPct) ovProgPct.textContent = `%${summary.percent}`;
     if (ovProgFill) ovProgFill.style.width = `${summary.percent}%`;
 
-    // Celebrate with confetti when all debts hit ₺0
+    // Celebrate with grand confetti when all debts hit ₺0
     if (lastOverviewComplete === false && summary.isAllComplete && summary.grandTotalSpent > 0) {
-      launchConfetti();
+      launchConfetti(true);
       showToast('🎉 Harika! Tüm borçlar %100 kapandı! 👻', 3800);
     }
     lastOverviewComplete = summary.isAllComplete;
@@ -1493,13 +1583,13 @@
               <div class="ov-ev-top">
                 <div>
                   <div class="ov-ev-title">${escapeHtml(evt.title || 'İsimsiz Doğum Günü')}</div>
-                  <div class="ov-ev-date">${escapeHtml(formatDateTR(evt.date))}</div>
+                  <div class="ov-ev-date num">${escapeHtml(formatDateTR(evt.date))}</div>
                 </div>
                 <span class="mini-status pending">${escapeHtml(badgeTxt)}</span>
               </div>
               <div class="ov-ev-bottom">
-                <span class="ov-ev-amount">${escapeHtml(formatTRY(calc.giftAmount, calc.whole))}</span>
-                <span class="ov-ev-link">Detaya Git →</span>
+                <span class="ov-ev-amount num">${formatTRYHtml(calc.giftAmount, calc.whole)}</span>
+                <span class="ov-ev-link">Detay ${SVG_ICONS.chevronRight}</span>
               </div>
             </button>
           `;
@@ -1523,20 +1613,18 @@
         famLedgerEl.innerHTML = summary.familyRows
           .map((row) => {
             const fam = row.family;
-            let statusHtml = `<span class="net-pill settled">✓ Denk (Borç/Alacak Yok)</span>`;
-            let isSettled = true;
+            let statusHtml = `<span class="net-pill settled">Denk</span>`;
             if (row.remainingNet > 0.004) {
-              statusHtml = `<span class="net-pill creditor">+${escapeHtml(formatTRY(row.remainingNet, summary.whole))} Ödeme Alacak</span>`;
+              statusHtml = `<span class="net-pill creditor">+${formatTRYHtml(row.remainingNet, summary.whole)} Alacaklı</span>`;
             } else if (row.remainingNet < -0.004) {
-              statusHtml = `<span class="net-pill debtor">${escapeHtml(formatTRY(-row.remainingNet, summary.whole))} Borçlu</span>`;
-              isSettled = false;
+              statusHtml = `<span class="net-pill debtor">${formatTRYHtml(-row.remainingNet, summary.whole)} Borçlu</span>`;
             }
             const extraBadge = fam.isCore ? '' : `<span class="chip-tag extra">Ekstra</span>`;
             return `
-              <div class="ledger-family-card ${isSettled ? 'is-settled' : ''}">
+              <div class="ledger-family-card">
                 <div class="ledger-family-top">
                   <div class="ledger-family-name">
-                    <span class="ledger-color-dot" style="background:${escapeHtml(fam.color || '#E05A47')}"></span>
+                    <span class="ledger-color-dot" style="background:${escapeHtml(fam.color || '#6366F1')}"></span>
                     <span>${escapeHtml(fam.name)}</span>
                     ${extraBadge}
                   </div>
@@ -1545,19 +1633,19 @@
                 <div class="ledger-metrics-grid">
                   <div class="ledger-metric">
                     <span class="ledger-metric-label">Yaptığı Harcama</span>
-                    <strong class="ledger-metric-val">${escapeHtml(formatTRY(row.rawOutOfPocket, summary.whole))}</strong>
+                    <strong class="ledger-metric-val num">${formatTRYHtml(row.rawOutOfPocket, summary.whole)}</strong>
                   </div>
                   <div class="ledger-metric">
                     <span class="ledger-metric-label">Düşen Toplam Pay</span>
-                    <strong class="ledger-metric-val">${escapeHtml(formatTRY(row.totalShare, summary.whole))}</strong>
+                    <strong class="ledger-metric-val num">${formatTRYHtml(row.totalShare, summary.whole)}</strong>
                   </div>
                   <div class="ledger-metric">
                     <span class="ledger-metric-label">Yaptığı Ödeme</span>
-                    <strong class="ledger-metric-val ${row.sentPayments > 0 ? 'is-green' : ''}">${escapeHtml(formatTRY(row.sentPayments, summary.whole))}</strong>
+                    <strong class="ledger-metric-val num ${row.sentPayments > 0 ? 'is-green' : ''}">${formatTRYHtml(row.sentPayments, summary.whole)}</strong>
                   </div>
                   <div class="ledger-metric">
                     <span class="ledger-metric-label">Aldığı Ödeme</span>
-                    <strong class="ledger-metric-val ${row.receivedPayments > 0 ? 'is-green' : ''}">${escapeHtml(formatTRY(row.receivedPayments, summary.whole))}</strong>
+                    <strong class="ledger-metric-val num ${row.receivedPayments > 0 ? 'is-green' : ''}">${formatTRYHtml(row.receivedPayments, summary.whole)}</strong>
                   </div>
                 </div>
               </div>
@@ -1572,31 +1660,31 @@
     if (histCountEl) histCountEl.textContent = String(summary.paymentHistory.length);
 
     const histList = document.getElementById('overviewPaymentsHistoryList');
-    const allowPay = canEnterOverviewPayments();
+    const allowDelete = canDeleteOverviewPayments();
     if (histList) {
       if (summary.paymentHistory.length === 0) {
-        histList.innerHTML = `<div class="empty-box">Henüz ödeme kaydı girilmedi. Ana sayfadaki "💳 Ödeme Gir" tuşuyla kısmi veya tam ödeme ekleyebilirsiniz.</div>`;
+        histList.innerHTML = `<div class="empty-box">Henüz ödeme kaydı girilmedi. Ana sayfadaki "Ödeme Gir" tuşuyla kısmi veya tam ödeme ekleyebilirsiniz.</div>`;
       } else {
         histList.innerHTML = summary.paymentHistory
           .map((p) => {
             const metaParts = [];
             if (p.date) metaParts.push(formatDateTR(p.date));
             if (p.note) metaParts.push(p.note);
-            const undoBtn = allowPay
-              ? `<button class="btn btn-xs btn-danger-ghost" type="button" data-delete-settlement-pay="${escapeHtml(p.id)}" title="Bu ödemeyi geri al">Geri Al</button>`
+            const undoBtn = allowDelete
+              ? `<button class="btn btn-xs btn-danger-ghost" type="button" data-delete-settlement-pay="${escapeHtml(p.id)}" title="Bu ödemeyi geri al (Sadece yönetici)">Geri Al</button>`
               : '';
             return `
               <div class="history-row">
                 <div class="history-left">
                   <div class="history-flow">
-                    <span>✅ ${escapeHtml(p.fromName)}</span>
-                    <span class="transfer-arrow">➔</span>
+                    <span>${escapeHtml(p.fromName)}</span>
+                    <span class="transfer-arrow">${SVG_ICONS.arrowRight}</span>
                     <span>${escapeHtml(p.toName)}</span>
                   </div>
-                  ${metaParts.length > 0 ? `<div class="history-meta">${escapeHtml(metaParts.join(' · '))}</div>` : ''}
+                  ${metaParts.length > 0 ? `<div class="history-meta num">${escapeHtml(metaParts.join(' · '))}</div>` : ''}
                 </div>
                 <div class="history-right">
-                  <strong class="history-amount">+${escapeHtml(formatTRY(p.amount, summary.whole))}</strong>
+                  <strong class="history-amount num">+${formatTRYHtml(p.amount, summary.whole)}</strong>
                   ${undoBtn}
                 </div>
               </div>
@@ -1618,10 +1706,10 @@
             return `
               <div class="ledger-expense-row">
                 <div>
-                  <div class="ledger-expense-title">🎂 ${escapeHtml(log.eventTitle)} — ${escapeHtml(log.itemTitle)}</div>
+                  <div class="ledger-expense-title">${escapeHtml(log.eventTitle)} — ${escapeHtml(log.itemTitle)}</div>
                   <div class="ledger-expense-sub">Peşin Ödeyen: ${escapeHtml(log.payersText)}${escapeHtml(datePart)}</div>
                 </div>
-                <strong class="ledger-expense-amt">${escapeHtml(formatTRY(log.amount, summary.whole))}</strong>
+                <strong class="ledger-expense-amt num">${formatTRYHtml(log.amount, summary.whole)}</strong>
               </div>
             `;
           })
@@ -1663,7 +1751,7 @@
       banner.classList.remove('hidden');
       bannerDot.classList.add('live');
       if (isAdminAuthenticated) {
-        bannerText.textContent = '🔓 Yönetici';
+        bannerText.textContent = 'Yönetici Modu';
         bannerText.title = 'Yönetici Modu (Canlı Bulut)';
         saveBtn.classList.remove('hidden');
         logoutBtn.classList.remove('hidden');
@@ -1695,7 +1783,7 @@
     if (ovBtn) ovBtn.classList.toggle('active', currentView === 'overview');
     if (summary && ovStatus) {
       if (summary.isAllComplete) {
-        ovStatus.textContent = '✓ Tamam';
+        ovStatus.textContent = 'Tamam';
         ovStatus.className = 'mini-status done';
       } else {
         ovStatus.textContent =
@@ -1742,7 +1830,7 @@
 
     // Header & status
     const statusPill = document.getElementById('eventStatusPill');
-    statusPill.textContent = calc.hasSettlement ? '🧾 Çoklu Harcama & Mahsup' : '🎂 Doğum Günü';
+    statusPill.textContent = calc.hasSettlement ? 'Çoklu Harcama & Mahsup' : 'Doğum Günü';
     statusPill.classList.remove('complete');
 
     document.getElementById('heroDateDisplay').textContent = formatDateTR(evt.date);
@@ -1823,16 +1911,16 @@
     const metaBar = document.getElementById('readonlyMetaBar');
     const celebrantLabel = isGroup
       ? calc.excludedMemberName
-        ? `🎂 ${calc.excludedMemberName} (katsayısı hariç)`
-        : '🎂 Gruptan biri'
-      : `🎂 ${evt.externalName || 'Grup dışından'} (herkes dahil)`;
+        ? `${calc.excludedMemberName} (katsayısı hariç)`
+        : 'Gruptan biri'
+      : `${evt.externalName || 'Grup dışından'} (herkes dahil)`;
 
-    const metaPills = [`<span class="meta-pill">${escapeHtml(celebrantLabel)}</span>`];
+    const metaPills = [`<span class="meta-pill">${SVG_ICONS.cake}<span>${escapeHtml(celebrantLabel)}</span></span>`];
     if (evt.giftName) {
-      metaPills.push(`<span class="meta-pill">🎁 ${escapeHtml(evt.giftName)}</span>`);
+      metaPills.push(`<span class="meta-pill">${SVG_ICONS.gift}<span>${escapeHtml(evt.giftName)}</span></span>`);
     }
     if (evt.iban) {
-      metaPills.push(`<span class="meta-pill">🏦 ${escapeHtml(evt.iban)}</span>`);
+      metaPills.push(`<span class="meta-pill">${SVG_ICONS.landmark}<span>${escapeHtml(evt.iban)}</span></span>`);
     }
     metaBar.innerHTML = metaPills.join('');
 
@@ -1900,13 +1988,13 @@
       if (diff > 0) {
         return `
           <div class="expense-balance-warn">
-            <span>⚠️ Bu kalemde ${escapeHtml(formatTRY(diff, false))} tutarın ödeyeni henüz atanmadı (Ortak Kumbara'ya yazılır).</span>
+            <span class="with-ico">${SVG_ICONS.alert}<span>Bu kalemde ${escapeHtml(formatTRY(diff, false))} tutarın ödeyeni henüz atanmadı (Ortak Kumbara'ya yazılır).</span></span>
             <button class="btn btn-xs btn-outline" type="button" data-split-equal="${escapeHtml(item.id)}">Eşit Bölüştür</button>
           </div>`;
       }
       return `
         <div class="expense-balance-warn error">
-          <span>⚠️ Ödeyen toplamı kalem tutarından ${escapeHtml(formatTRY(Math.abs(diff), false))} fazla!</span>
+          <span class="with-ico">${SVG_ICONS.alert}<span>Ödeyen toplamı kalem tutarından ${escapeHtml(formatTRY(Math.abs(diff), false))} fazla.</span></span>
           <button class="btn btn-xs btn-outline" type="button" data-split-equal="${escapeHtml(item.id)}">Tutara Eşitle</button>
         </div>`;
     }
@@ -1950,10 +2038,10 @@
             return `
               <div class="expense-readonly-row">
                 <div>
-                  <div class="expense-readonly-title">🧾 ${escapeHtml(item.title)}</div>
+                  <div class="expense-readonly-title">${escapeHtml(item.title)}</div>
                   <div class="expense-readonly-payers">${escapeHtml(payerText)}</div>
                 </div>
-                <div class="expense-readonly-amount">${escapeHtml(formatTRY(item.amount, calc.whole))}</div>
+                <div class="expense-readonly-amount num">${formatTRYHtml(item.amount, calc.whole)}</div>
               </div>
             `;
           })
@@ -2086,7 +2174,7 @@
         const memberHtml = row.members
           .map((m) => {
             if (m.isCelebrant) {
-              return `<span class="member-pill celebrant">🎂 ${escapeHtml(m.name)} (${formatWeight(m.weight)} · hariç)</span>`;
+              return `<span class="member-pill celebrant">${escapeHtml(m.name)} (${formatWeight(m.weight)} · hariç)</span>`;
             }
             return `<span class="member-pill">${escapeHtml(m.name)} <span class="w-num">(${formatWeight(m.weight)})</span></span>`;
           })
@@ -2097,21 +2185,21 @@
         let rowPaidStyle = false;
 
         if (calc.hasSettlement) {
-          amountSubHtml = `<div class="amount-sub-line">Peşin: ${escapeHtml(formatTRY(row.paidOutOfPocket, calc.whole))}</div>`;
+          amountSubHtml = `<div class="amount-sub-line num">Peşin: ${escapeHtml(formatTRY(row.paidOutOfPocket, calc.whole))}</div>`;
           if (row.netBalance > 0.004) {
-            statusHtml = `<span class="net-pill creditor">+${escapeHtml(formatTRY(row.netBalance, calc.whole))} Alacaklı</span>`;
+            statusHtml = `<span class="net-pill creditor num">+${formatTRYHtml(row.netBalance, calc.whole)} Alacaklı</span>`;
             rowPaidStyle = true;
           } else if (row.netBalance < -0.004) {
-            statusHtml = `<span class="net-pill debtor">${escapeHtml(formatTRY(-row.netBalance, calc.whole))} Ödeyecek</span>`;
+            statusHtml = `<span class="net-pill debtor num">${formatTRYHtml(-row.netBalance, calc.whole)} Ödeyecek</span>`;
           } else {
-            statusHtml = `<span class="net-pill settled">✓ Denk</span>`;
+            statusHtml = `<span class="net-pill settled">Denk</span>`;
             rowPaidStyle = true;
           }
         } else {
           if (row.isZero) {
-            statusHtml = `<span class="pay-status-static paid">🎂 Hariç</span>`;
+            statusHtml = `<span class="pay-status-static paid">Hariç</span>`;
           } else {
-            statusHtml = `<span class="net-pill debtor">${escapeHtml(formatTRY(row.amount, calc.whole))} Pay</span>`;
+            statusHtml = `<span class="net-pill debtor num">${formatTRYHtml(row.amount, calc.whole)} Pay</span>`;
           }
         }
 
@@ -2121,7 +2209,7 @@
         return `
           <div class="payment-row ${rowPaidStyle ? 'is-paid' : ''} ${row.isZero ? 'is-zero' : ''} ${flashClass}">
             <div class="family-cell">
-              <div class="family-color-bar" style="background: ${escapeHtml(fam.color || '#E05A47')}"></div>
+              <div class="family-color-bar" style="background: ${escapeHtml(fam.color || '#6366F1')}"></div>
               <div>
                 <div class="family-title-line">
                   <span class="family-name">${escapeHtml(fam.name)}</span>
@@ -2133,12 +2221,12 @@
 
             <div class="weight-cell">
               <span class="cell-label-mobile">Katsayı</span>
-              <span class="weight-badge">${formatWeight(row.activeWeight)} katsayı</span>
+              <span class="weight-badge num">${formatWeight(row.activeWeight)} katsayı</span>
             </div>
 
             <div class="amount-cell">
               <span class="cell-label-mobile">${calc.hasSettlement ? 'Düşen Pay' : 'Ödenecek'}</span>
-              <div class="amount-value">${escapeHtml(formatTRY(row.amount, calc.whole))}</div>
+              <div class="amount-value num">${formatTRYHtml(row.amount, calc.whole)}</div>
               ${amountSubHtml}
             </div>
 
@@ -2161,7 +2249,7 @@
 
     const listEl = document.getElementById('settlementList');
     if (calc.transfers.length === 0) {
-      listEl.innerHTML = `<div class="empty-box">🎉 Herkes tam kendi payı kadar harcama yapmış, kimsenin kimseye ödeme yapmasına gerek yok!</div>`;
+      listEl.innerHTML = `<div class="empty-box">Herkes tam kendi payı kadar harcama yapmış, kimsenin kimseye ödeme yapmasına gerek yok.</div>`;
       return;
     }
 
@@ -2174,14 +2262,14 @@
                 <span class="party-dot" style="background:${escapeHtml(t.fromColor)}"></span>
                 ${escapeHtml(t.fromName)}
               </span>
-              <span class="transfer-arrow">➔</span>
+              <span class="transfer-arrow">${SVG_ICONS.arrowRight}</span>
               <span class="transfer-party">
                 <span class="party-dot" style="background:${escapeHtml(t.toColor)}"></span>
                 ${escapeHtml(t.toName)}
               </span>
             </div>
             <div class="transfer-right">
-              <strong class="transfer-amount">${escapeHtml(formatTRY(t.amount, calc.whole))}</strong>
+              <strong class="transfer-amount num">${formatTRYHtml(t.amount, calc.whole)}</strong>
             </div>
           </div>
         `;
@@ -2561,43 +2649,44 @@
     const rowGap = 16;
 
     const headerH = 345;
-    const progressH = 92;
     const expSectionH = calc.isDetailed && calc.expenseSummaries.length > 0 ? 64 + calc.expenseSummaries.length * 46 + 24 : 0;
     const listH = Math.max(1, calc.rows.length) * (rowHeight + rowGap);
     const transferSectionH = calc.hasSettlement ? 70 + Math.max(1, calc.transfers.length) * 86 + 22 : 0;
-    const footerH = evt.iban && evt.iban.trim() ? 275 : 200;
-    const H = headerH + progressH + expSectionH + listH + transferSectionH + footerH + 64;
+    const footerH = evt.iban && evt.iban.trim() ? 245 : 175;
+    const H = headerH + expSectionH + listH + transferSectionH + footerH + 64;
 
     canvas.width = W;
     canvas.height = H;
 
-    // Background warm cream
-    ctx.fillStyle = '#FAF6F0';
+    // Deep Obsidian Midnight Background
+    ctx.fillStyle = '#090810';
     ctx.fillRect(0, 0, W, H);
 
-    // Decorative accents
     ctx.save();
-    ctx.fillStyle = 'rgba(224, 90, 71, 0.08)';
-    ctx.beginPath();
-    ctx.arc(W - 80, 90, 210, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(229, 152, 43, 0.09)';
-    ctx.beginPath();
-    ctx.arc(90, H - 90, 180, 0, Math.PI * 2);
-    ctx.fill();
+    const g1 = ctx.createRadialGradient(W - 100, 120, 20, W - 100, 120, 380);
+    g1.addColorStop(0, 'rgba(255, 94, 98, 0.22)');
+    g1.addColorStop(1, 'rgba(255, 94, 98, 0)');
+    ctx.fillStyle = g1;
+    ctx.fillRect(0, 0, W, H);
+    const g2 = ctx.createRadialGradient(120, H - 180, 20, 120, H - 180, 420);
+    g2.addColorStop(0, 'rgba(139, 108, 255, 0.2)');
+    g2.addColorStop(1, 'rgba(139, 108, 255, 0)');
+    ctx.fillStyle = g2;
+    ctx.fillRect(0, 0, W, H);
     ctx.restore();
 
     // Header Banner Card
-    const grad = ctx.createLinearGradient(padX, 46, padX + cardW, 310);
-    grad.addColorStop(0, '#E05A47');
-    grad.addColorStop(1, '#EC8B44');
+    const grad = ctx.createLinearGradient(padX, 46, padX + cardW, 318);
+    grad.addColorStop(0, '#FF5A5F');
+    grad.addColorStop(0.55, '#F07A43');
+    grad.addColorStop(1, '#F5B749');
     drawRoundRect(ctx, padX, 46, cardW, 272, 34);
     ctx.fillStyle = grad;
     ctx.fill();
 
     // Brand Pill
-    drawRoundRect(ctx, padX + 36, 78, 280, 44, 22);
-    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    drawRoundRect(ctx, padX + 36, 78, 286, 44, 22);
+    ctx.fillStyle = 'rgba(9, 8, 16, 0.26)';
     ctx.fill();
     ctx.fillStyle = '#FFFFFF';
     ctx.font = '700 22px "Plus Jakarta Sans", sans-serif';
@@ -2605,7 +2694,7 @@
 
     // Date top right
     ctx.textAlign = 'right';
-    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    ctx.fillStyle = 'rgba(255,255,255,0.94)';
     ctx.font = '700 24px "Plus Jakarta Sans", sans-serif';
     ctx.fillText(formatDateTR(evt.date), padX + cardW - 36, 108);
     ctx.textAlign = 'left';
@@ -2628,60 +2717,27 @@
         ? `${calc.excludedMemberName} hariç (${formatWeight(calc.totalWeight)} katsayı)`
         : `Herkes dahil (${formatWeight(calc.totalWeight)} katsayı)`;
 
-    ctx.fillStyle = 'rgba(255, 253, 249, 0.94)';
+    ctx.fillStyle = 'rgba(255, 253, 249, 0.96)';
     ctx.font = '600 24px "Plus Jakarta Sans", sans-serif';
     ctx.fillText(`${giftText}${formatTRYPlain(calc.giftAmount, calc.whole)}`, padX + 36, 242);
 
-    ctx.fillStyle = 'rgba(255, 253, 249, 0.84)';
+    ctx.fillStyle = 'rgba(255, 253, 249, 0.88)';
     ctx.font = '500 21px "Plus Jakarta Sans", sans-serif';
     ctx.fillText(`🎂 ${ruleText}`, padX + 36, 282);
 
-    // Progress Section
     let y = 346;
-    drawRoundRect(ctx, padX, y, cardW, 72, 20);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fill();
-    ctx.strokeStyle = '#EAE0D2';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    const progLabel = calc.hasSettlement
-      ? `Mahsup Durumu (${calc.paidFamilyCount}/${calc.payableFamilyCount} transfer ödendi)`
-      : `Tahsilat Durumu (${calc.paidFamilyCount}/${calc.payableFamilyCount} aile ödedi)`;
-    ctx.fillStyle = '#5C534E';
-    ctx.font = '700 21px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText(progLabel, padX + 26, y + 32);
-
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#1B9966';
-    ctx.font = '800 22px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText(`%${calc.percent}`, padX + cardW - 26, y + 32);
-    ctx.textAlign = 'left';
-
-    const barX = padX + 26;
-    const barY = y + 46;
-    const barW = cardW - 52;
-    drawRoundRect(ctx, barX, barY, barW, 13, 7);
-    ctx.fillStyle = '#F0E8DD';
-    ctx.fill();
-    if (calc.percent > 0) {
-      drawRoundRect(ctx, barX, barY, Math.max(18, (barW * calc.percent) / 100), 13, 7);
-      ctx.fillStyle = '#1B9966';
-      ctx.fill();
-    }
-    y += 96;
 
     // Expense Items Summary Box (when Detailed)
     if (calc.isDetailed && calc.expenseSummaries.length > 0) {
       const boxH = 54 + calc.expenseSummaries.length * 46;
       drawRoundRect(ctx, padX, y, cardW, boxH, 22);
-      ctx.fillStyle = '#FFF9F0';
+      ctx.fillStyle = '#181425';
       ctx.fill();
-      ctx.strokeStyle = '#EED7BA';
+      ctx.strokeStyle = 'rgba(245, 183, 73, 0.32)';
       ctx.lineWidth = 2;
       ctx.stroke();
 
-      ctx.fillStyle = '#8C5308';
+      ctx.fillStyle = '#FCD34D';
       ctx.font = '800 20px "Plus Jakarta Sans", sans-serif';
       ctx.fillText('🧾 HARCAMA KALEMLERİ', padX + 26, y + 36);
 
@@ -2690,13 +2746,13 @@
         const pTxt = item.payers.length > 0
           ? item.payers.map((p) => `${p.familyName} ${formatTRY(p.amount, calc.whole)}`).join(' + ')
           : 'Ortak Kumbara';
-        ctx.fillStyle = '#231F20';
+        ctx.fillStyle = '#F7F4FB';
         ctx.font = '700 21px "Plus Jakarta Sans", sans-serif';
         const leftTxt = `• ${item.title} (${pTxt})`;
         ctx.fillText(leftTxt.length > 52 ? leftTxt.slice(0, 51) + '…' : leftTxt, padX + 26, ey);
 
         ctx.textAlign = 'right';
-        ctx.fillStyle = '#C84432';
+        ctx.fillStyle = '#FF877C';
         ctx.font = '800 22px "Plus Jakarta Sans", sans-serif';
         ctx.fillText(formatTRY(item.amount, calc.whole), padX + cardW - 26, ey);
         ctx.textAlign = 'left';
@@ -2707,21 +2763,19 @@
 
     // Family Rows
     calc.rows.forEach((row) => {
-      const isGreenCard = calc.hasSettlement ? row.netBalance >= -0.004 : row.isPaid && !row.isZero;
+      const isGreenCard = calc.hasSettlement && row.netBalance >= -0.004;
       drawRoundRect(ctx, padX, y, cardW, rowHeight, 24);
-      ctx.fillStyle = isGreenCard ? '#F3FBF7' : '#FFFFFF';
+      ctx.fillStyle = isGreenCard ? '#121E1D' : '#161322';
       ctx.fill();
-      ctx.strokeStyle = isGreenCard ? '#BFE7D0' : '#EAE0D2';
+      ctx.strokeStyle = isGreenCard ? 'rgba(52, 232, 158, 0.28)' : 'rgba(255, 255, 255, 0.09)';
       ctx.lineWidth = 2;
       ctx.stroke();
 
-      // Left color strip
       drawRoundRect(ctx, padX + 18, y + 22, 10, rowHeight - 44, 5);
-      ctx.fillStyle = row.family.color || '#E05A47';
+      ctx.fillStyle = row.family.color || '#FF5A5F';
       ctx.fill();
 
-      // Family name + weight pill
-      ctx.fillStyle = '#231F20';
+      ctx.fillStyle = '#F7F4FB';
       ctx.font = '800 30px "Plus Jakarta Sans", sans-serif';
       ctx.fillText(row.family.name, padX + 46, y + 54);
 
@@ -2730,54 +2784,48 @@
       ctx.font = '700 19px "Plus Jakarta Sans", sans-serif';
       const wPillW = ctx.measureText(wLabel).width + 26;
       drawRoundRect(ctx, padX + 58 + famNameWidth, y + 28, wPillW, 34, 17);
-      ctx.fillStyle = '#F3ECE2';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
       ctx.fill();
-      ctx.fillStyle = '#5C534E';
+      ctx.fillStyle = '#CFC8DC';
       ctx.fillText(wLabel, padX + 71 + famNameWidth, y + 51);
 
-      // Second line: members or pay/paid breakdown
       const subStr = calc.hasSettlement
         ? `Pay: ${formatTRY(row.amount, calc.whole)}   •   Peşin Ödediği: ${formatTRY(row.paidOutOfPocket, calc.whole)}`
         : row.members
             .map((m) => (m.isCelebrant ? `🎂 ${m.name} (hariç)` : `${m.name} (${formatWeight(m.weight)})`))
             .join('  •  ');
-      ctx.fillStyle = '#736860';
+      ctx.fillStyle = '#A69DB8';
       ctx.font = '600 20px "Plus Jakarta Sans", sans-serif';
       const trimmedSub = subStr.length > 52 ? subStr.slice(0, 51) + '…' : subStr;
       ctx.fillText(trimmedSub, padX + 46, y + 96);
 
-      // Right side amount + status
       ctx.textAlign = 'right';
-      ctx.fillStyle = '#231F20';
+      ctx.fillStyle = '#FFFFFF';
       ctx.font = '800 32px "Plus Jakarta Sans", sans-serif';
       ctx.fillText(formatTRY(row.amount, calc.whole), padX + cardW - 28, y + 54);
 
-      let pillBg = '#FEF6E8';
-      let pillInk = '#9A5F0E';
-      let pillTxt = '⏳ Ödemedi';
+      let pillBg = 'rgba(255, 94, 98, 0.18)';
+      let pillInk = '#FF948A';
+      let pillTxt = `${formatTRY(row.amount, calc.whole)} Pay`;
 
       if (calc.hasSettlement) {
         if (row.netBalance > 0.004) {
-          pillBg = '#DCF4E7';
-          pillInk = '#147A50';
+          pillBg = 'rgba(52, 232, 158, 0.16)';
+          pillInk = '#5EE5A9';
           pillTxt = `+${formatTRY(row.netBalance, calc.whole)} Alacaklı`;
         } else if (row.netBalance < -0.004) {
-          pillBg = '#FDECEB';
-          pillInk = '#C84432';
+          pillBg = 'rgba(255, 94, 98, 0.18)';
+          pillInk = '#FF948A';
           pillTxt = `${formatTRY(-row.netBalance, calc.whole)} Ödeyecek`;
         } else {
-          pillBg = '#F3ECE2';
-          pillInk = '#5C534E';
+          pillBg = 'rgba(255, 255, 255, 0.08)';
+          pillInk = '#D4CDE2';
           pillTxt = '✓ Denk';
         }
       } else if (row.isZero) {
-        pillBg = '#EFEAFE';
-        pillInk = '#5B43D6';
+        pillBg = 'rgba(139, 108, 255, 0.2)';
+        pillInk = '#C7B8FF';
         pillTxt = '🎂 Hariç';
-      } else if (row.isPaid) {
-        pillBg = '#DCF4E7';
-        pillInk = '#147A50';
-        pillTxt = '✓ Ödendi';
       }
 
       ctx.font = '700 19px "Plus Jakarta Sans", sans-serif';
@@ -2793,49 +2841,39 @@
       y += rowHeight + rowGap;
     });
 
-    // Settlement Transfers Section (Kim Kime Ne Kadar Ödeyecek?)
+    // Settlement Transfers Section
     if (calc.hasSettlement) {
       y += 12;
-      ctx.fillStyle = '#231F20';
+      ctx.fillStyle = '#F7F4FB';
       ctx.font = '800 24px "Plus Jakarta Sans", sans-serif';
       ctx.fillText('💸 KİM KİME NE KADAR ÖDEYECEK?', padX + 6, y + 32);
       y += 52;
 
       if (calc.transfers.length === 0) {
         drawRoundRect(ctx, padX, y, cardW, 70, 20);
-        ctx.fillStyle = '#EAF8F1';
+        ctx.fillStyle = 'rgba(34, 217, 138, 0.14)';
         ctx.fill();
-        ctx.fillStyle = '#147A50';
+        ctx.fillStyle = '#5EE5A9';
         ctx.font = '700 22px "Plus Jakarta Sans", sans-serif';
         ctx.fillText('🎉 Herkes payını karşılamış, ek transfer gerekmiyor.', padX + 28, y + 43);
         y += 86;
       } else {
         calc.transfers.forEach((t) => {
           drawRoundRect(ctx, padX, y, cardW, 72, 20);
-          ctx.fillStyle = t.isPaid ? '#EAF8F1' : '#FFFFFF';
+          ctx.fillStyle = '#161322';
           ctx.fill();
-          ctx.strokeStyle = t.isPaid ? '#A7E0C1' : '#E2D4C3';
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
           ctx.lineWidth = 2;
           ctx.stroke();
 
-          ctx.fillStyle = '#231F20';
-          ctx.font = '800 24px "Plus Jakarta Sans", sans-serif';
+          ctx.fillStyle = '#F7F4FB';
+          ctx.font = '800 25px "Plus Jakarta Sans", sans-serif';
           ctx.fillText(`${t.fromName}  ➔  ${t.toName}`, padX + 26, y + 44);
 
-          const stTxt = t.isPaid ? '✓ Ödendi' : '⏳ Ödemedi';
-          ctx.font = '700 19px "Plus Jakarta Sans", sans-serif';
-          const stW = ctx.measureText(stTxt).width + 28;
-          drawRoundRect(ctx, padX + cardW - 22 - stW, y + 18, stW, 36, 18);
-          ctx.fillStyle = t.isPaid ? '#1B9966' : '#FEF6E8';
-          ctx.fill();
-          ctx.fillStyle = t.isPaid ? '#FFFFFF' : '#9A5F0E';
-          ctx.textAlign = 'center';
-          ctx.fillText(stTxt, padX + cardW - 22 - stW / 2, y + 43);
-
           ctx.textAlign = 'right';
-          ctx.fillStyle = '#C84432';
-          ctx.font = '800 28px "Plus Jakarta Sans", sans-serif';
-          ctx.fillText(formatTRY(t.amount, calc.whole), padX + cardW - 38 - stW, y + 45);
+          ctx.fillStyle = '#FF877C';
+          ctx.font = '800 29px "Plus Jakarta Sans", sans-serif';
+          ctx.fillText(formatTRY(t.amount, calc.whole), padX + cardW - 26, y + 45);
           ctx.textAlign = 'left';
 
           y += 84;
@@ -2846,41 +2884,44 @@
 
     // Footer Dark Summary Box
     y += 10;
-    const darkBoxH = evt.iban && evt.iban.trim() ? 225 : 154;
+    const darkBoxH = evt.iban && evt.iban.trim() ? 220 : 148;
     drawRoundRect(ctx, padX, y, cardW, darkBoxH, 28);
-    ctx.fillStyle = '#231F20';
+    ctx.fillStyle = '#12101C';
     ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
 
     const colW = cardW / 3;
     const stats = [
-      { label: calc.hasSettlement ? 'ÖDENEN MAHSUP' : 'ÖDENEN TOPLAM', val: formatTRY(calc.paidTotal, calc.whole), color: '#5CE0A8' },
-      { label: calc.hasSettlement ? 'KALAN MAHSUP' : 'KALAN ÖDENECEK', val: formatTRY(calc.remainingTotal, calc.whole), color: '#FF8B7A' },
-      { label: calc.hasSettlement ? 'TOPLAM HARCAMA' : 'GENEL TOPLAM', val: formatTRY(calc.giftAmount, calc.whole), color: '#FFFDF9' }
+      { label: 'AKTİF KATSAYI', val: formatWeight(calc.totalWeight), color: '#C7B8FF' },
+      { label: '1 KATSAYI PAYI', val: formatTRY(calc.unitCost, false), color: '#5FF0B0' },
+      { label: calc.hasSettlement ? 'TOPLAM HARCAMA' : 'TOPLAM HEDİYE', val: formatTRY(calc.giftAmount, calc.whole), color: '#FFFFFF' }
     ];
 
     stats.forEach((s, idx) => {
       const cx = padX + colW * idx + colW / 2;
       ctx.textAlign = 'center';
-      ctx.fillStyle = '#B8ACA3';
+      ctx.fillStyle = '#9188A6';
       ctx.font = '700 18px "Plus Jakarta Sans", sans-serif';
-      ctx.fillText(s.label, cx, y + 54);
+      ctx.fillText(s.label, cx, y + 52);
       ctx.fillStyle = s.color;
-      ctx.font = '800 36px "Plus Jakarta Sans", sans-serif';
-      ctx.fillText(s.val, cx, y + 106);
+      ctx.font = '800 34px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText(s.val, cx, y + 102);
     });
 
     if (evt.iban && evt.iban.trim()) {
       ctx.strokeStyle = 'rgba(255,255,255,0.14)';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(padX + 34, y + 142);
-      ctx.lineTo(padX + cardW - 34, y + 142);
+      ctx.moveTo(padX + 34, y + 138);
+      ctx.lineTo(padX + cardW - 34, y + 138);
       ctx.stroke();
 
       ctx.textAlign = 'center';
-      ctx.fillStyle = '#FFD166';
+      ctx.fillStyle = '#FCD34D';
       ctx.font = '700 22px "Plus Jakarta Sans", sans-serif';
-      ctx.fillText(`🏦  ${evt.iban.trim()}`, padX + cardW / 2, y + 190);
+      ctx.fillText(`🏦  ${evt.iban.trim()}`, padX + cardW / 2, y + 186);
     }
 
     ctx.textAlign = 'left';
@@ -2906,40 +2947,44 @@
     canvas.width = W;
     canvas.height = H;
 
-    // Background warm cream
-    ctx.fillStyle = '#FAF6F0';
+    // Deep Obsidian Midnight Background
+    ctx.fillStyle = '#090810';
     ctx.fillRect(0, 0, W, H);
 
-    // Decorative circles
+    // Subtle Aurora Glow Accents
     ctx.save();
-    ctx.fillStyle = 'rgba(224, 90, 71, 0.08)';
-    ctx.beginPath();
-    ctx.arc(W - 80, 90, 210, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(229, 152, 43, 0.09)';
-    ctx.beginPath();
-    ctx.arc(90, H - 90, 180, 0, Math.PI * 2);
-    ctx.fill();
+    const g1 = ctx.createRadialGradient(W - 100, 120, 20, W - 100, 120, 380);
+    g1.addColorStop(0, 'rgba(255, 94, 98, 0.22)');
+    g1.addColorStop(1, 'rgba(255, 94, 98, 0)');
+    ctx.fillStyle = g1;
+    ctx.fillRect(0, 0, W, H);
+
+    const g2 = ctx.createRadialGradient(120, H - 180, 20, 120, H - 180, 420);
+    g2.addColorStop(0, 'rgba(124, 92, 252, 0.2)');
+    g2.addColorStop(1, 'rgba(124, 92, 252, 0)');
+    ctx.fillStyle = g2;
+    ctx.fillRect(0, 0, W, H);
     ctx.restore();
 
-    // Header Banner
-    const grad = ctx.createLinearGradient(padX, 46, padX + cardW, 295);
-    grad.addColorStop(0, '#E05A47');
-    grad.addColorStop(1, '#EC8B44');
+    // Header Banner (Coral-Orange-Gold Luxury Gradient)
+    const grad = ctx.createLinearGradient(padX, 46, padX + cardW, 304);
+    grad.addColorStop(0, '#FF5A5F');
+    grad.addColorStop(0.55, '#F07A43');
+    grad.addColorStop(1, '#F5B749');
     drawRoundRect(ctx, padX, 46, cardW, 258, 34);
     ctx.fillStyle = grad;
     ctx.fill();
 
     // Brand pill
-    drawRoundRect(ctx, padX + 36, 76, 280, 44, 22);
-    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    drawRoundRect(ctx, padX + 36, 76, 286, 44, 22);
+    ctx.fillStyle = 'rgba(9, 8, 16, 0.26)';
     ctx.fill();
     ctx.fillStyle = '#FFFFFF';
     ctx.font = '700 22px "Plus Jakarta Sans", sans-serif';
     ctx.fillText('👻  ÖCÜLER KUMBARA', padX + 58, 105);
 
     ctx.textAlign = 'right';
-    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    ctx.fillStyle = 'rgba(255,255,255,0.94)';
     ctx.font = '700 24px "Plus Jakarta Sans", sans-serif';
     ctx.fillText(formatDateTR(todayISO()), padX + cardW - 36, 106);
     ctx.textAlign = 'left';
@@ -2948,7 +2993,7 @@
     ctx.font = '700 48px "Fraunces", Georgia, serif';
     ctx.fillText('Genel Hesap Özeti', padX + 36, 188);
 
-    ctx.fillStyle = 'rgba(255, 253, 249, 0.94)';
+    ctx.fillStyle = 'rgba(255, 253, 249, 0.96)';
     ctx.font = '600 23px "Plus Jakarta Sans", sans-serif';
     ctx.fillText(
       `🎂 ${summary.eventCount} Doğum Günü Toplamı: ${formatTRYPlain(summary.grandTotalSpent, summary.whole)}`,
@@ -2956,7 +3001,7 @@
       238
     );
 
-    ctx.fillStyle = 'rgba(255, 253, 249, 0.84)';
+    ctx.fillStyle = 'rgba(255, 253, 249, 0.88)';
     ctx.font = '500 20px "Plus Jakarta Sans", sans-serif';
     ctx.fillText(
       `✓ ${summary.paymentCount} ödeme kaydı  •  Güncel net mahsup`,
@@ -2964,21 +3009,21 @@
       275
     );
 
-    // Progress Box
+    // Progress Box (Dark Glass)
     let y = 332;
     drawRoundRect(ctx, padX, y, cardW, 72, 20);
-    ctx.fillStyle = '#FFFFFF';
+    ctx.fillStyle = '#151221';
     ctx.fill();
-    ctx.strokeStyle = '#EAE0D2';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    ctx.fillStyle = '#5C534E';
+    ctx.fillStyle = '#C9C2D6';
     ctx.font = '700 21px "Plus Jakarta Sans", sans-serif';
     ctx.fillText('Genel Tahsilat Durumu', padX + 26, y + 32);
 
     ctx.textAlign = 'right';
-    ctx.fillStyle = '#1B9966';
+    ctx.fillStyle = '#34E89E';
     ctx.font = '800 22px "Plus Jakarta Sans", sans-serif';
     ctx.fillText(`%${summary.percent}`, padX + cardW - 26, y + 32);
     ctx.textAlign = 'left';
@@ -2987,44 +3032,50 @@
     const barY = y + 46;
     const barW = cardW - 52;
     drawRoundRect(ctx, barX, barY, barW, 13, 7);
-    ctx.fillStyle = '#F0E8DD';
+    ctx.fillStyle = '#252036';
     ctx.fill();
     if (summary.percent > 0) {
+      const pGrad = ctx.createLinearGradient(barX, barY, barX + barW, barY);
+      pGrad.addColorStop(0, '#10B981');
+      pGrad.addColorStop(1, '#34E89E');
       drawRoundRect(ctx, barX, barY, Math.max(18, (barW * summary.percent) / 100), 13, 7);
-      ctx.fillStyle = '#1B9966';
+      ctx.fillStyle = pGrad;
       ctx.fill();
     }
     y += 96;
 
     // Net Settlement Transfers (Kim Kime Ne Kadar Borçlu?)
-    ctx.fillStyle = '#231F20';
+    ctx.fillStyle = '#F7F4FA';
     ctx.font = '800 24px "Plus Jakarta Sans", sans-serif';
     ctx.fillText('💸 KİM KİME NE KADAR BORÇLU?', padX + 6, y + 32);
     y += 52;
 
     if (summary.transfers.length === 0) {
       drawRoundRect(ctx, padX, y, cardW, 72, 20);
-      ctx.fillStyle = '#EAF8F1';
+      ctx.fillStyle = 'rgba(34, 229, 139, 0.14)';
       ctx.fill();
-      ctx.fillStyle = '#147A50';
+      ctx.strokeStyle = 'rgba(34, 229, 139, 0.35)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = '#5EE5A9';
       ctx.font = '700 22px "Plus Jakarta Sans", sans-serif';
       ctx.fillText('🎉 Tüm doğum günlerinde hesaplar kapandı, kimsenin borcu yok!', padX + 28, y + 44);
       y += 88;
     } else {
       summary.transfers.forEach((t) => {
         drawRoundRect(ctx, padX, y, cardW, 74, 20);
-        ctx.fillStyle = '#FFFFFF';
+        ctx.fillStyle = '#161322';
         ctx.fill();
-        ctx.strokeStyle = '#E2D4C3';
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
         ctx.lineWidth = 2;
         ctx.stroke();
 
-        ctx.fillStyle = '#231F20';
+        ctx.fillStyle = '#F7F4FA';
         ctx.font = '800 25px "Plus Jakarta Sans", sans-serif';
         ctx.fillText(`${t.fromName}  ➔  ${t.toName}`, padX + 26, y + 45);
 
         ctx.textAlign = 'right';
-        ctx.fillStyle = '#C84432';
+        ctx.fillStyle = '#FF7E70';
         ctx.font = '800 29px "Plus Jakarta Sans", sans-serif';
         ctx.fillText(formatTRY(t.amount, summary.whole), padX + cardW - 26, y + 46);
         ctx.textAlign = 'left';
@@ -3036,46 +3087,46 @@
     y += 16;
 
     // Family Cumulative Rows
-    ctx.fillStyle = '#231F20';
+    ctx.fillStyle = '#F7F4FA';
     ctx.font = '800 24px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText('📋 AİLE BAZLI GENEL BAKİYE', padX + 6, y + 32);
+    ctx.fillText('📋 AİLE BAZLI GENEL DÖKÜM', padX + 6, y + 32);
     y += 52;
 
     summary.familyRows.forEach((row) => {
       const isGreenCard = row.remainingNet >= -0.004;
       drawRoundRect(ctx, padX, y, cardW, rowHeight, 22);
-      ctx.fillStyle = isGreenCard ? '#F3FBF7' : '#FFFFFF';
+      ctx.fillStyle = isGreenCard ? '#121E1D' : '#161322';
       ctx.fill();
-      ctx.strokeStyle = isGreenCard ? '#BFE7D0' : '#EAE0D2';
+      ctx.strokeStyle = isGreenCard ? 'rgba(52, 232, 158, 0.28)' : 'rgba(255, 255, 255, 0.09)';
       ctx.lineWidth = 2;
       ctx.stroke();
 
       drawRoundRect(ctx, padX + 18, y + 20, 10, rowHeight - 40, 5);
-      ctx.fillStyle = row.family.color || '#E05A47';
+      ctx.fillStyle = row.family.color || '#FF5A5F';
       ctx.fill();
 
-      ctx.fillStyle = '#231F20';
+      ctx.fillStyle = '#F7F4FA';
       ctx.font = '800 28px "Plus Jakarta Sans", sans-serif';
       ctx.fillText(row.family.name, padX + 46, y + 48);
 
-      ctx.fillStyle = '#736860';
+      ctx.fillStyle = '#A69DB8';
       ctx.font = '600 19px "Plus Jakarta Sans", sans-serif';
       ctx.fillText(
-        `Toplam Pay: ${formatTRY(row.totalShare, summary.whole)}   •   Ödenen: ${formatTRY(row.totalPaidOut, summary.whole)}`,
+        `Harcama: ${formatTRY(row.rawOutOfPocket, summary.whole)}  •  Pay: ${formatTRY(row.totalShare, summary.whole)}  •  Ödeme: ${formatTRY(row.sentPayments, summary.whole)}`,
         padX + 46,
         y + 84
       );
 
-      let pillBg = '#F3ECE2';
-      let pillInk = '#5C534E';
+      let pillBg = 'rgba(255, 255, 255, 0.08)';
+      let pillInk = '#D4CDE2';
       let pillTxt = '✓ Denk';
       if (row.remainingNet > 0.004) {
-        pillBg = '#DCF4E7';
-        pillInk = '#147A50';
+        pillBg = 'rgba(52, 232, 158, 0.16)';
+        pillInk = '#5EE5A9';
         pillTxt = `+${formatTRY(row.remainingNet, summary.whole)} Alacaklı`;
       } else if (row.remainingNet < -0.004) {
-        pillBg = '#FDECEB';
-        pillInk = '#C84432';
+        pillBg = 'rgba(255, 94, 98, 0.18)';
+        pillInk = '#FF8B80';
         pillTxt = `${formatTRY(-row.remainingNet, summary.whole)} Borçlu`;
       }
 
@@ -3095,8 +3146,11 @@
     // Footer Dark Summary Box
     y += 12;
     drawRoundRect(ctx, padX, y, cardW, 150, 28);
-    ctx.fillStyle = '#231F20';
+    ctx.fillStyle = '#12101C';
     ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
 
     const colW = cardW / 3;
     const stats = [
@@ -3193,7 +3247,7 @@
       });
     }
 
-    // New Event
+    // New Event (with celebration confetti!)
     function handleCreateNewEvent() {
       const current = getActiveEvent();
       const evt = createDefaultEvent(state.families, current?.iban || '');
@@ -3203,12 +3257,14 @@
       saveState();
       renderAll();
       closeMobileSidebar();
+      launchConfetti(false);
       document.getElementById('eventTitleInput').focus();
       document.getElementById('eventTitleInput').select();
-      showToast('Yeni doğum günü oluşturuldu!');
+      showToast('🎂 Yeni doğum günü oluşturuldu! 🎉');
     }
 
-    document.getElementById('newEventBtn').addEventListener('click', handleCreateNewEvent);
+    const newEventBtn = document.getElementById('newEventBtn');
+    if (newEventBtn) newEventBtn.addEventListener('click', handleCreateNewEvent);
     const ovNewBtn = document.getElementById('overviewNewEventBtn');
     if (ovNewBtn) ovNewBtn.addEventListener('click', handleCreateNewEvent);
 
@@ -3228,16 +3284,6 @@
       });
     }
 
-    // Theme Toggle (Desktop Sidebar + Mobile Header)
-    const toggleThemeHandler = () => {
-      const cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
-      applyTheme(cur === 'dark' ? 'light' : 'dark');
-    };
-    const themeBtn = document.getElementById('themeToggleBtn');
-    const mobileThemeBtn = document.getElementById('mobileThemeBtn');
-    if (themeBtn) themeBtn.addEventListener('click', toggleThemeHandler);
-    if (mobileThemeBtn) mobileThemeBtn.addEventListener('click', toggleThemeHandler);
-
     // Floating Ghosts On/Off Toggle
     const ghostToggleBtn = document.getElementById('ghostToggleBtn');
     if (ghostToggleBtn) {
@@ -3245,7 +3291,7 @@
         const stage = document.getElementById('ghostStage');
         const currentlyHidden = stage && stage.classList.contains('hidden');
         applyGhostsVisibility(currentlyHidden);
-        showToast(currentlyHidden ? '👻 Uçuşan hayaletler açıldı!' : '👻 Arka plan hayaletleri gizlendi.');
+        showToast(currentlyHidden ? 'Arka plan hayalet dokusu açıldı.' : 'Arka plan hayalet dokusu gizlendi.');
       });
     }
 
@@ -3554,8 +3600,8 @@
         renderAll();
         showToast(
           state.lockOverviewPayments
-            ? '🔒 Grup üyelerinin ödeme girişi kilitlendi.'
-            : '🔓 Grup üyeleri ana sayfadan kısmi/tam ödeme girebilir.'
+            ? 'Grup üyelerinin ödeme girişi kilitlendi.'
+            : 'Grup üyeleri ana sayfadan kısmi veya tam ödeme girebilir.'
         );
       });
     }
@@ -3627,10 +3673,10 @@
         bannerEl.innerHTML = `
           <div class="payment-pair-flow">
             <span class="transfer-party"><span class="party-dot" style="background:${escapeHtml(fromColor)}"></span>${escapeHtml(fromName)}</span>
-            <span class="transfer-arrow">➔</span>
+            <span class="transfer-arrow">${SVG_ICONS.arrowRight}</span>
             <span class="transfer-party"><span class="party-dot" style="background:${escapeHtml(toColor)}"></span>${escapeHtml(toName)}</span>
           </div>
-          <div class="payment-pair-remaining">Kalan borç: <strong>${escapeHtml(formatTRY(maxAmount, summary.whole))}</strong></div>
+          <div class="payment-pair-remaining">Kalan borç: <strong class="num">${formatTRYHtml(maxAmount, summary.whole)}</strong></div>
         `;
 
         if (maxAmount > 0.004) {
@@ -3793,14 +3839,15 @@
           lastFlashKey = `ov:${fromId}->${toId}`;
           closeModal('paymentEntryModal');
           renderAll();
+          launchConfetti(false);
           spawnGhostBurst(window.innerWidth / 2, window.innerHeight * 0.35, 5);
-          showToast(`✅ ${formatTRY(amount, false)} ödeme kaydedildi ve borçtan düşüldü!`, 3400);
+          showToast(`🎉 ${formatTRY(amount, false)} ödeme kaydedildi ve borçtan düşüldü!`, 3400);
         } catch (_) {
           errBox.textContent = 'Bağlantı hatası: ödeme kaydedilemedi.';
           errBox.classList.remove('hidden');
         } finally {
           submitBtn.disabled = false;
-          submitBtn.textContent = '✅ Ödemeyi Kaydet';
+          submitBtn.textContent = 'Ödemeyi Kaydet';
         }
       });
     }
@@ -3809,7 +3856,11 @@
     if (ovHistoryListEl) {
       ovHistoryListEl.addEventListener('click', async (e) => {
         const delBtn = e.target.closest('[data-delete-settlement-pay]');
-        if (!delBtn || !canEnterOverviewPayments()) return;
+        if (!delBtn) return;
+        if (!canDeleteOverviewPayments()) {
+          showToast('Ödeme geri alma işlemini yalnızca yönetici yapabilir.');
+          return;
+        }
         const payId = delBtn.dataset.deleteSettlementPay;
         const item = (state.settlementPayments || []).find((p) => p.id === payId);
         if (!item) return;
@@ -3855,7 +3906,7 @@
             cloudUpdatedAt = json.updatedAt || new Date().toISOString();
             cloudSyncState = 'saved';
             renderAll();
-            showToast('↩️ Ödeme geri alındı, kalan borç güncellendi.');
+            showToast('Ödeme geri alındı, kalan borç güncellendi.');
           } catch (_) {
             showToast('Bağlantı hatası: ödeme geri alınamadı.', 3400);
           }
@@ -3865,7 +3916,7 @@
         state.settlementPayments = (state.settlementPayments || []).filter((p) => p.id !== payId);
         if (!isPreviewReadonly) saveState();
         renderAll();
-        showToast('↩️ Ödeme geri alındı, kalan borç güncellendi.');
+        showToast('Ödeme geri alındı, kalan borç güncellendi.');
       });
     }
 
@@ -4048,7 +4099,7 @@
         storePin(entered, remember);
         closeModal('adminLoginModal');
         renderAll();
-        showToast('🔓 Yönetici modu açıldı! Değişiklikleriniz buluta canlı kaydedilir.');
+        showToast('Yönetici modu açıldı. Değişiklikleriniz buluta canlı kaydedilir.');
       } catch (_) {
         errBox.textContent = 'Sunucuya bağlanılamadı. Lütfen tekrar deneyin.';
         errBox.classList.remove('hidden');
@@ -4067,7 +4118,7 @@
       adminPin = '';
       clearStoredPin();
       renderAll();
-      showToast('🔒 Yönetici oturumu kapatıldı.');
+      showToast('Yönetici oturumu kapatıldı.');
     });
 
     const exportCsvBtn = document.getElementById('exportCsvBtn');
@@ -4135,7 +4186,7 @@
   }
 
   // ---------- Init ----------
-  initTheme();
+  document.documentElement.setAttribute('data-theme', 'dark');
   initFloatingGhosts();
   initGhostsPreference();
   loadState();

@@ -144,18 +144,18 @@ export default async (req, context) => {
         return jsonResponse({ ok: false, error: "Henüz kayıtlı kumbara verisi yok." }, 404);
       }
 
-      if (current.lockOverviewPayments && !isAdmin) {
-        return jsonResponse(
-          { ok: false, error: "Ödeme girişi yönetici tarafından kilitlenmiş." },
-          403
-        );
-      }
-
       current.settlementPayments = Array.isArray(current.settlementPayments)
         ? current.settlementPayments
         : [];
 
       if (req.method === "POST") {
+        if (current.lockOverviewPayments && !isAdmin) {
+          return jsonResponse(
+            { ok: false, error: "Ödeme girişi yönetici tarafından kilitlenmiş." },
+            403
+          );
+        }
+
         const fromId = String(body?.fromId || "").trim();
         const toId = String(body?.toId || "").trim();
         const amount = Math.round((Number(body?.amount) + Number.EPSILON) * 100) / 100;
@@ -184,7 +184,14 @@ export default async (req, context) => {
         return jsonResponse({ ok: true, entry, updatedAt: current.updatedAt, data: current });
       }
 
-      // DELETE — undo a payment by id
+      // DELETE — undo a payment by id (ADMIN ONLY for all current & future users)
+      if (!isAdmin) {
+        return jsonResponse(
+          { ok: false, error: "Ödeme geri alma işlemini yalnızca yönetici yapabilir." },
+          401
+        );
+      }
+
       const paymentId = String(body?.paymentId || "").trim();
       if (!paymentId) {
         return jsonResponse({ ok: false, error: "Silinecek ödeme ID eksik." }, 400);
