@@ -2567,6 +2567,338 @@ body.readonly-mode #readonlyMetaBar {
   flex-wrap: wrap;
 }
 
+/* Overview Partial/Full Payment Entry & History */
+.pay-enter-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(27, 153, 102, 0.35);
+  background: var(--green-soft);
+  color: var(--green-dark);
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.16s ease;
+}
+
+.pay-enter-btn:hover {
+  background: var(--green);
+  color: #FFFFFF;
+  border-color: var(--green);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(27, 153, 102, 0.25);
+}
+
+.partial-paid-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: var(--green-soft);
+  color: var(--green-dark);
+  margin-left: 6px;
+}
+
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.history-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 15px;
+  border-radius: var(--radius-md);
+  border: 1px solid #C8EBD7;
+  background: #F6FCF9;
+  flex-wrap: wrap;
+}
+
+.history-left {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.history-flow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.history-meta {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.history-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.history-amount {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--green-dark);
+}
+
+.payment-pair-banner {
+  background: var(--bg);
+  border: 1.5px solid var(--border);
+  border-radius: 14px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.payment-pair-flow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-weight: 800;
+  font-size: 0.95rem;
+}
+
+.payment-pair-remaining {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.payment-pair-remaining strong {
+  color: var(--coral-dark);
+}
+
+.payment-manual-pickers {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.payment-quick-btns {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+/* All Payments & Full Family Ledger Modal */
+.all-payments-body {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.ledger-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ledger-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ledger-section-title {
+  margin: 0;
+  font-size: 0.94rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.ledger-list,
+.ledger-expenses-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ledger-family-card {
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  background: var(--surface-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ledger-family-card.is-settled {
+  border-color: #BFE7D0;
+  background: #F6FCF9;
+}
+
+.ledger-family-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ledger-family-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.ledger-color-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.ledger-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.ledger-metric {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ledger-metric-label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--ink-muted);
+}
+
+.ledger-metric-val {
+  font-size: 0.94rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.ledger-metric-val.is-green {
+  color: var(--green-dark);
+}
+
+.ledger-metric-val.is-coral {
+  color: var(--coral-dark);
+}
+
+.ledger-expense-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  flex-wrap: wrap;
+}
+
+.ledger-expense-title {
+  font-size: 0.88rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.ledger-expense-sub {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+  margin-top: 2px;
+}
+
+.ledger-expense-amt {
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: var(--coral-dark);
+}
+
+@media (max-width: 680px) {
+  .ledger-metrics-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+[data-theme="dark"] .ledger-family-card {
+  background: #16131C;
+  border-color: var(--border);
+}
+
+[data-theme="dark"] .ledger-family-card.is-settled {
+  background: rgba(44, 200, 132, 0.08);
+  border-color: rgba(44, 200, 132, 0.3);
+}
+
+[data-theme="dark"] .ledger-metric,
+[data-theme="dark"] .ledger-expense-row {
+  background: #1D1926;
+  border-color: var(--border);
+}
+
+[data-theme="dark"] .pay-enter-btn {
+  background: rgba(44, 200, 132, 0.16);
+  color: #6EE7B7;
+  border-color: rgba(44, 200, 132, 0.4);
+}
+
+[data-theme="dark"] .pay-enter-btn:hover {
+  background: var(--green);
+  color: #0D1612;
+  border-color: var(--green);
+}
+
+[data-theme="dark"] .partial-paid-badge {
+  background: rgba(44, 200, 132, 0.16);
+  color: #6EE7B7;
+}
+
+[data-theme="dark"] .history-row {
+  background: rgba(44, 200, 132, 0.08);
+  border-color: rgba(44, 200, 132, 0.28);
+}
+
+[data-theme="dark"] .history-amount {
+  color: #5EE5A9;
+}
+
+[data-theme="dark"] .payment-pair-banner {
+  background: #14111A;
+  border-color: var(--border);
+}
+
 [data-theme="dark"] .back-overview-btn {
   background: #24202C;
   border-color: var(--border-strong);

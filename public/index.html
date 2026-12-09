@@ -150,7 +150,15 @@
             <div class="card-header-row">
               <div>
                 <h2 class="card-title">💸 Kim Kime Ne Kadar Borçlu?</h2>
-                <p class="card-subtitle" id="overviewSettlementSub">Tüm doğum günleri birleştirilip karşılıklı borçlar düşüldükten sonraki güncel net tablo</p>
+                <p class="card-subtitle" id="overviewSettlementSub">Tüm doğum günleri birleştirilip yapılan ödemeler düşüldükten sonraki güncel net tablo</p>
+              </div>
+              <div class="table-controls">
+                <button id="openAllPaymentsBtn" class="btn btn-xs btn-secondary" type="button">📊 Tüm Ödemeleri Görüntüle</button>
+                <label class="toggle-inline admin-only" title="Grup üyelerinin ödeme girişini kilitle">
+                  <input id="lockOverviewPayToggle" type="checkbox" />
+                  <span>🔒 Ödemeyi kilitle</span>
+                </label>
+                <button id="openManualPaymentBtn" class="btn btn-xs btn-outline admin-only" type="button">+ Manuel Ödeme</button>
               </div>
             </div>
             <div id="overviewSettlementList" class="settlement-list"></div>
@@ -164,9 +172,9 @@
               <span id="ovKpiEventsSub" class="kpi-sub">0 doğum günü</span>
             </div>
             <div class="kpi-card kpi-paid">
-              <span class="kpi-label">Ödenen / Kapanan</span>
+              <span class="kpi-label">Ödenen Toplam</span>
               <strong id="ovKpiPaid" class="kpi-value">₺0,00</strong>
-              <span id="ovKpiCompletedSub" class="kpi-sub">0 / 0 etkinlik tamam</span>
+              <span id="ovKpiCompletedSub" class="kpi-sub">0 ödeme kaydı</span>
             </div>
             <div class="kpi-card kpi-remaining">
               <span class="kpi-label">Kalan Net Borç</span>
@@ -190,23 +198,12 @@
             </div>
           </section>
 
-          <!-- Cumulative Per-Family Summary -->
-          <section class="card payments-card">
-            <div class="card-header-row">
-              <div>
-                <h2 class="card-title">Aile Bazlı Genel Bakiye</h2>
-                <p class="card-subtitle">Tüm doğum günleri toplamında her ailenin payı, peşin ödediği ve kalan net alacak/borç durumu</p>
-              </div>
-            </div>
-            <div id="overviewFamiliesList" class="payments-list"></div>
-          </section>
-
           <!-- Clickable Birthdays List -->
           <section class="card">
             <div class="card-header-row">
               <div>
                 <h2 class="card-title">🎂 Doğum Günleri</h2>
-                <p class="card-subtitle">Detayları görmek veya ödeme işaretlemek için bir doğum gününe tıklayın</p>
+                <p class="card-subtitle">Harcama detaylarını ve pay dağılımını görmek için bir doğum gününe tıklayın</p>
               </div>
             </div>
             <div id="overviewEventsList" class="overview-events-grid"></div>
@@ -313,37 +310,27 @@
           <div id="readonlyMetaBar" class="readonly-meta-bar hidden"></div>
         </section>
 
-        <!-- KPI Stats + Progress Bar -->
-        <section class="kpi-grid">
+        <!-- KPI Stats -->
+        <section class="kpi-grid event-kpi-grid">
           <div class="kpi-card">
             <span class="kpi-label">Toplam Hediye</span>
             <strong id="kpiTotal" class="kpi-value">₺0,00</strong>
             <span id="kpiUnitMeta" class="kpi-sub">1 katsayı = ₺0,00</span>
-          </div>
-          <div class="kpi-card kpi-paid">
-            <span class="kpi-label">Ödenen Toplam</span>
-            <strong id="kpiPaid" class="kpi-value">₺0,00</strong>
-            <span id="kpiPaidCount" class="kpi-sub">0 / 0 aile ödedi</span>
-          </div>
-          <div class="kpi-card kpi-remaining">
-            <span class="kpi-label">Kalan Ödenecek</span>
-            <strong id="kpiRemaining" class="kpi-value">₺0,00</strong>
-            <span id="kpiRemainingCount" class="kpi-sub">0 aile bekliyor</span>
           </div>
           <div class="kpi-card kpi-weight">
             <span class="kpi-label">Aktif Toplam Katsayı</span>
             <strong id="kpiWeight" class="kpi-value">0</strong>
             <span id="kpiExcludedInfo" class="kpi-sub">Hariç tutulan yok</span>
           </div>
-        </section>
-
-        <section class="card progress-card">
-          <div class="progress-header">
-            <span class="progress-title">Tahsilat İlerlemesi</span>
-            <span id="progressPercent" class="progress-percent">%0</span>
+          <div class="kpi-card">
+            <span class="kpi-label">Katılan Aile</span>
+            <strong id="kpiFamilyCount" class="kpi-value">0</strong>
+            <span id="kpiFamilySub" class="kpi-sub">Aile bazlı paylaşım</span>
           </div>
-          <div class="progress-track">
-            <div id="progressFill" class="progress-fill" style="width: 0%"></div>
+          <div class="kpi-card kpi-paid">
+            <span class="kpi-label">Peşin Harcama</span>
+            <strong id="kpiOutOfPocket" class="kpi-value">₺0,00</strong>
+            <span id="kpiTransferSub" class="kpi-sub">Ödemeler Ana Sayfadan yapılır</span>
           </div>
         </section>
 
@@ -380,20 +367,14 @@
         <section class="card payments-card">
           <div class="card-header-row">
             <div>
-              <h2 class="card-title">Aile Bazlı Ödeme Tablosu</h2>
-              <p class="card-subtitle" id="paymentsSubtitle">Her ailenin aktif katsayı oranına göre ödeyeceği tutar ve ödeme durumu</p>
+              <h2 class="card-title">Aile Bazlı Pay Tablosu</h2>
+              <p class="card-subtitle" id="paymentsSubtitle">Her ailenin aktif katsayı oranına göre bu doğum günündeki payı</p>
             </div>
             <div class="table-controls">
               <label class="toggle-inline admin-only" title="Tutarları tam TL'ye yuvarla">
                 <input id="roundToggle" type="checkbox" />
                 <span>Tam TL yuvarla</span>
               </label>
-              <label class="toggle-inline admin-only" title="Grup üyelerinin ödeme işaretlemesini kilitle">
-                <input id="lockMemberPayToggle" type="checkbox" />
-                <span>🔒 Ödemeyi kilitle</span>
-              </label>
-              <button id="markAllPaidBtn" class="btn btn-xs btn-outline admin-only" type="button">Tümünü Ödendi Yap</button>
-              <button id="markAllUnpaidBtn" class="btn btn-xs btn-ghost admin-only" type="button">Sıfırla</button>
             </div>
           </div>
 
@@ -401,18 +382,10 @@
 
           <div class="payments-footer-total">
             <div class="footer-total-left">
-              <strong>GENEL TOPLAM</strong>
+              <strong>ETKİNLİK TOPLAMI</strong>
               <span id="footerWeightSummary" class="muted">0 katsayı</span>
             </div>
             <div class="footer-total-right">
-              <div class="footer-stat">
-                <span class="footer-stat-label">Ödenen</span>
-                <strong id="footerPaidTotal" class="text-green">₺0,00</strong>
-              </div>
-              <div class="footer-stat">
-                <span class="footer-stat-label">Kalan</span>
-                <strong id="footerRemainingTotal" class="text-coral">₺0,00</strong>
-              </div>
               <div class="footer-stat">
                 <span class="footer-stat-label">Toplam</span>
                 <strong id="footerGrandTotal">₺0,00</strong>
@@ -421,16 +394,15 @@
           </div>
         </section>
 
-        <!-- Settlement Transfers Card (Shown when out-of-pocket payers exist) -->
+        <!-- Settlement Transfers Card (Breakdown for this birthday; actual payments happen on Overview) -->
         <section id="settlementCard" class="card settlement-card hidden">
           <div class="card-header-row">
             <div>
               <h2 class="card-title">💸 Kim Kime Ne Kadar Ödeyecek?</h2>
-              <p class="card-subtitle">Peşin ödemeler düşüldükten sonra en az transferle herkesin hesabını eşitleyen mahsuplaşma planı</p>
+              <p class="card-subtitle">Bu doğum gününün mahsup dağılımı — kısmi veya tam ödemeler <strong>Genel Özet</strong> ana sayfasından girilir</p>
             </div>
-            <div class="table-controls admin-only">
-              <button id="markAllTransfersPaidBtn" class="btn btn-xs btn-outline" type="button">Tüm Transferleri Ödendi Yap</button>
-              <button id="resetTransfersPaidBtn" class="btn btn-xs btn-ghost" type="button">Sıfırla</button>
+            <div class="table-controls">
+              <button id="goToOverviewPayBtn" class="btn btn-xs btn-primary" type="button">💳 Ana Sayfadan Öde →</button>
             </div>
           </div>
           <div id="settlementList" class="settlement-list"></div>
@@ -595,6 +567,91 @@
           <button id="adminLoginSubmitBtn" class="btn btn-primary" type="submit">Giriş Yap</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Record Partial / Full Payment on Overview -->
+  <div id="paymentEntryModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="paymentEntryTitle">
+    <div class="modal-backdrop" data-close-modal="paymentEntryModal"></div>
+    <div class="modal-panel modal-sm">
+      <div class="modal-header">
+        <div>
+          <h2 id="paymentEntryTitle">💳 Ödeme Gir</h2>
+          <p id="paymentEntrySub" class="modal-sub">Ödediğiniz tutarı girin, kalan borçtan otomatik düşsün.</p>
+        </div>
+        <button class="icon-btn" type="button" data-close-modal="paymentEntryModal" aria-label="Kapat">✕</button>
+      </div>
+      <form id="paymentEntryForm" class="modal-body pin-form">
+        <div id="paymentPairBanner" class="payment-pair-banner"></div>
+
+        <div id="paymentManualPickers" class="payment-manual-pickers hidden">
+          <div class="field">
+            <label for="payFromSelect">Ödeyen Aile</label>
+            <select id="payFromSelect" class="select-input"></select>
+          </div>
+          <div class="field">
+            <label for="payToSelect">Alacaklı Aile</label>
+            <select id="payToSelect" class="select-input"></select>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="paymentAmountInput">Ödenen Tutar (₺)</label>
+          <div class="input-prefix-wrap">
+            <span class="input-prefix">₺</span>
+            <input id="paymentAmountInput" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="Örn: 500" required />
+          </div>
+          <div id="paymentQuickBtns" class="payment-quick-btns hidden">
+            <button id="payQuickFullBtn" class="btn btn-xs btn-outline" type="button">Tamamını Öde</button>
+            <button id="payQuickHalfBtn" class="btn btn-xs btn-ghost" type="button">Yarısı</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="paymentNoteInput">Not (Opsiyonel)</label>
+          <input id="paymentNoteInput" type="text" maxlength="120" placeholder="Örn: Kısmi ödeme, havale, nakit..." />
+        </div>
+
+        <div id="paymentEntryError" class="pin-error hidden"></div>
+
+        <div class="pin-form-actions">
+          <button class="btn btn-ghost btn-sm" type="button" data-close-modal="paymentEntryModal">İptal</button>
+          <button id="paymentEntrySubmitBtn" class="btn btn-primary" type="submit">✅ Ödemeyi Kaydet</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: All Payments & Complete Family Ledger (From Beginning) -->
+  <div id="allPaymentsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="allPaymentsModalTitle">
+    <div class="modal-backdrop" data-close-modal="allPaymentsModal"></div>
+    <div class="modal-panel modal-lg">
+      <div class="modal-header">
+        <div>
+          <h2 id="allPaymentsModalTitle">📊 Tüm Hesap &amp; Ödeme Dökümü</h2>
+          <p id="allPaymentsModalSub" class="modal-sub">En baştan beri kim ne kadar harcama yaptı, ne kadar ödeme yaptı, ne kadar aldı ve kalan net durumu</p>
+        </div>
+        <button class="icon-btn" type="button" data-close-modal="allPaymentsModal" aria-label="Kapat">✕</button>
+      </div>
+      <div class="modal-body all-payments-body">
+        <div class="ledger-section">
+          <h3 class="ledger-section-title">👨‍👩‍👧‍👦 Aile Bazlı Tam Döküm (En Baştan Beri)</h3>
+          <div id="allPaymentsFamilyLedger" class="ledger-list"></div>
+        </div>
+
+        <div class="ledger-section">
+          <div class="ledger-section-head">
+            <h3 class="ledger-section-title">🧾 Yapılan Ödemeler Geçmişi</h3>
+            <span id="allPaymentsHistoryCount" class="count-pill">0</span>
+          </div>
+          <div id="overviewPaymentsHistoryList" class="history-list"></div>
+        </div>
+
+        <div class="ledger-section">
+          <h3 class="ledger-section-title">🛍️ Doğum Günlerinde Yapılan Peşin Harcamalar</h3>
+          <div id="allPaymentsExpensesLedger" class="ledger-expenses-list"></div>
+        </div>
+      </div>
     </div>
   </div>
 

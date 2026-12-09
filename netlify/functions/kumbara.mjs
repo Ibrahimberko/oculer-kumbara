@@ -120,6 +120,90 @@ export default async (req, context) => {
     }
   }
 
+  // POST / DELETE /api/kumbara/settlement — record or undo a partial/full settlement payment on Overview
+  if (path === "/api/kumbara/settlement") {
+    if (req.method !== "POST" && req.method !== "DELETE") {
+      return jsonResponse({ ok: false, error: "Method not allowed" }, 405);
+    }
+
+    let body = null;
+    try {
+      body = await req.json();
+    } catch {
+      return jsonResponse({ ok: false, error: "Geçersiz istek." }, 400);
+    }
+
+    const providedPin = req.headers.get("x-admin-pin") || "";
+    const pinCheck = providedPin ? verifyPin(providedPin) : { valid: false };
+    const isAdmin = Boolean(pinCheck.valid);
+
+    try {
+      const store = openStore(context);
+      const current = await store.get(STORE_KEY, { type: "json" });
+      if (!current || !Array.isArray(current.events)) {
+        return jsonResponse({ ok: false, error: "Henüz kayıtlı kumbara verisi yok." }, 404);
+      }
+
+      if (current.lockOverviewPayments && !isAdmin) {
+        return jsonResponse(
+          { ok: false, error: "Ödeme girişi yönetici tarafından kilitlenmiş." },
+          403
+        );
+      }
+
+      current.settlementPayments = Array.isArray(current.settlementPayments)
+        ? current.settlementPayments
+        : [];
+
+      if (req.method === "POST") {
+        const fromId = String(body?.fromId || "").trim();
+        const toId = String(body?.toId || "").trim();
+        const amount = Math.round((Number(body?.amount) + Number.EPSILON) * 100) / 100;
+        const note = String(body?.note || "").trim().slice(0, 120);
+        const date = String(body?.date || new Date().toISOString().slice(0, 10)).slice(0, 10);
+
+        if (!fromId || !toId || fromId === toId || !Number.isFinite(amount) || amount <= 0) {
+          return jsonResponse({ ok: false, error: "Geçerli bir ödeme tutarı ve aile seçin." }, 400);
+        }
+
+        const entry = {
+          id:
+            String(body?.id || "").trim() ||
+            `sp-${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36).slice(-4)}`,
+          fromId,
+          toId,
+          amount,
+          date,
+          note,
+          createdAt: Date.now()
+        };
+
+        current.settlementPayments.unshift(entry);
+        current.updatedAt = new Date().toISOString();
+        await store.setJSON(STORE_KEY, current);
+        return jsonResponse({ ok: true, entry, updatedAt: current.updatedAt, data: current });
+      }
+
+      // DELETE — undo a payment by id
+      const paymentId = String(body?.paymentId || "").trim();
+      if (!paymentId) {
+        return jsonResponse({ ok: false, error: "Silinecek ödeme ID eksik." }, 400);
+      }
+      const beforeLen = current.settlementPayments.length;
+      current.settlementPayments = current.settlementPayments.filter((p) => p.id !== paymentId);
+      if (current.settlementPayments.length === beforeLen) {
+        return jsonResponse({ ok: false, error: "Ödeme kaydı bulunamadı." }, 404);
+      }
+
+      current.updatedAt = new Date().toISOString();
+      await store.setJSON(STORE_KEY, current);
+      return jsonResponse({ ok: true, updatedAt: current.updatedAt, data: current });
+    } catch (err) {
+      console.error("Blobs settlement payment error:", err);
+      return jsonResponse({ ok: false, error: "Ödeme işlemi kaydedilemedi." }, 500);
+    }
+  }
+
   // GET /api/kumbara — public read-only live state
   if (req.method === "GET") {
     try {
@@ -170,6 +254,8 @@ export default async (req, context) => {
       families: body.families,
       events: body.events,
       activeEventId: body.activeEventId || body.events[0].id,
+      settlementPayments: Array.isArray(body.settlementPayments) ? body.settlementPayments : [],
+      lockOverviewPayments: Boolean(body.lockOverviewPayments),
       updatedAt: new Date().toISOString()
     };
 
@@ -187,5 +273,5 @@ export default async (req, context) => {
 };
 
 export const config = {
-  path: ["/api/kumbara", "/api/kumbara/auth", "/api/kumbara/pay"]
+  path: ["/api/kumbara", "/api/kumbara/auth", "/api/kumbara/pay", "/api/kumbara/settlement"]
 };

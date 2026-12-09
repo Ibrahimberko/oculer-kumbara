@@ -55,6 +55,8 @@
   let state = null;
   let currentView = 'overview'; // 'overview' | 'event'
   let currentCardModalMode = 'event'; // 'overview' | 'event'
+  let pendingPaymentDraft = null;
+  let lastOverviewComplete = null;
   let isSharedLinkMode = false;
   let isPreviewReadonly = false;
   let isCloudMode = false;
@@ -190,10 +192,10 @@
     return false;
   }
 
-  function canTogglePayments(evt) {
+  function canEnterOverviewPayments() {
     if (isSharedLinkMode) return false;
     if (!isReadonly()) return true;
-    return !Boolean(evt && evt.lockMemberPayments);
+    return !Boolean(state && state.lockOverviewPayments);
   }
 
   // ---------- Theme (Light / Dark) & Floating Ghosts Toggle ----------
@@ -471,6 +473,51 @@
     });
   }
 
+  function normalizeState(st) {
+    if (!st) return st;
+    if (Array.isArray(st.events)) {
+      st.events.forEach(normalizeEvent);
+    }
+    if (!Array.isArray(st.settlementPayments)) {
+      const migrated = [];
+      (st.events || []).forEach((evt) => {
+        const calc = calculateEvent(evt, st.families || []);
+        if (calc.hasSettlement) {
+          calc.transfers.forEach((t) => {
+            if (t.isPaid && t.amount > 0.004) {
+              migrated.push({
+                id: uid('sp'),
+                fromId: t.fromId,
+                toId: t.toId,
+                amount: t.amount,
+                date: evt.date || todayISO(),
+                note: `${evt.title || 'Doğum Günü'} (önceki kayıt)`,
+                createdAt: Date.now()
+              });
+            }
+          });
+        } else {
+          calc.rows.forEach((row) => {
+            if (!row.isZero && row.isPaid && row.amount > 0.004) {
+              migrated.push({
+                id: uid('sp'),
+                fromId: row.family.id,
+                toId: '__kumbara__',
+                amount: row.amount,
+                date: evt.date || todayISO(),
+                note: `${evt.title || 'Doğum Günü'} (önceki kayıt)`,
+                createdAt: Date.now()
+              });
+            }
+          });
+        }
+      });
+      st.settlementPayments = migrated;
+    }
+    st.lockOverviewPayments = Boolean(st.lockOverviewPayments);
+    return st;
+  }
+
   function createInitialState() {
     const families = clone(DEFAULT_FAMILIES);
     const sampleEvent = normalizeEvent({
@@ -484,10 +531,7 @@
       celebrantMemberId: 'm-ibrahim',
       externalName: '',
       activeFamilyIds: families.map((f) => f.id),
-      paidMap: {
-        'fam-delicay': true,
-        'fam-gokmen': true
-      },
+      paidMap: {},
       expenseMode: 'simple',
       expenses: [],
       transferPaidMap: {},
@@ -497,7 +541,9 @@
     return {
       families,
       events: [sampleEvent],
-      activeEventId: sampleEvent.id
+      activeEventId: sampleEvent.id,
+      settlementPayments: [],
+      lockOverviewPayments: false
     };
   }
 
@@ -509,8 +555,7 @@
         if (decoded && Array.isArray(decoded.families) && Array.isArray(decoded.events) && decoded.events.length > 0) {
           isSharedLinkMode = true;
           currentView = 'event';
-          decoded.events.forEach(normalizeEvent);
-          state = decoded;
+          state = normalizeState(decoded);
           if (!state.events.some((e) => e.id === state.activeEventId)) {
             state.activeEventId = state.events[0].id;
           }
@@ -526,8 +571,7 @@
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && Array.isArray(parsed.families) && Array.isArray(parsed.events) && parsed.events.length > 0) {
-          parsed.events.forEach(normalizeEvent);
-          state = parsed;
+          state = normalizeState(parsed);
           if (!state.events.some((e) => e.id === state.activeEventId)) {
             state.activeEventId = state.events[0].id;
           }
@@ -639,7 +683,9 @@
         body: JSON.stringify({
           families: state.families,
           events: state.events,
-          activeEventId: state.activeEventId
+          activeEventId: state.activeEventId,
+          settlementPayments: state.settlementPayments || [],
+          lockOverviewPayments: Boolean(state.lockOverviewPayments)
         })
       });
       const data = await res.json().catch(() => ({}));
@@ -685,9 +731,8 @@
 
       isCloudMode = true;
       if (json.initialized && json.data && Array.isArray(json.data.events) && json.data.events.length > 0) {
-        json.data.events.forEach(normalizeEvent);
         const keepActiveId = state?.activeEventId;
-        state = json.data;
+        state = normalizeState(json.data);
         if (keepActiveId && state.events.some((e) => e.id === keepActiveId)) {
           state.activeEventId = keepActiveId;
         } else if (!state.events.some((e) => e.id === state.activeEventId)) {
@@ -1006,16 +1051,21 @@
   }
 
   // ---------- Combined Summary Across ALL Birthdays ----------
-  function calculateAllEventsSummary(events, families) {
+  function calculateAllEventsSummary(events, families, settlementPayments) {
     const sortedEvents = [...(events || [])].sort(
       (a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0)
     );
-    const whole = sortedEvents.length > 0 && sortedEvents.every((e) => Boolean(e.roundToWholeTL));
+    const payments = Array.isArray(settlementPayments) ? settlementPayments : [];
+    const hasDecimalPayment = payments.some((p) => {
+      const n = Number(p.amount) || 0;
+      return Math.abs(n - Math.round(n)) > 0.004;
+    });
+    const whole =
+      sortedEvents.length > 0 &&
+      sortedEvents.every((e) => Boolean(e.roundToWholeTL)) &&
+      !hasDecimalPayment;
 
     let grandTotalSpent = 0;
-    let grandPaidTotal = 0;
-    let grandRemainingRaw = 0;
-    let completedCount = 0;
 
     const famStatsMap = {};
     (families || []).forEach((f) => {
@@ -1023,25 +1073,44 @@
         family: f,
         eventCount: 0,
         totalShare: 0,
+        rawOutOfPocket: 0,
+        sentPayments: 0,
+        receivedPayments: 0,
         totalPaidOut: 0,
         remainingNet: 0
       };
     });
 
     let kumbaraNet = 0;
-    const pendingEventsByParty = {};
+    const eventNamesByParty = {};
+    const outOfPocketLogs = [];
 
-    function notePending(partyId, evtTitle) {
-      if (!pendingEventsByParty[partyId]) pendingEventsByParty[partyId] = new Set();
-      pendingEventsByParty[partyId].add(evtTitle || 'Doğum Günü');
+    function notePartyEvent(partyId, evtTitle) {
+      if (!eventNamesByParty[partyId]) eventNamesByParty[partyId] = new Set();
+      eventNamesByParty[partyId].add(evtTitle || 'Doğum Günü');
     }
 
+    // 1. Aggregate gross obligations from ALL birthdays (payments happen on Overview ledger)
     const eventItems = sortedEvents.map((evt) => {
       const calc = calculateEvent(evt, families);
       grandTotalSpent += calc.giftAmount;
-      grandPaidTotal += calc.paidTotal;
-      grandRemainingRaw += calc.remainingTotal;
-      if (calc.isComplete) completedCount += 1;
+
+      if (calc.isDetailed && calc.expenseSummaries.length > 0) {
+        calc.expenseSummaries.forEach((item) => {
+          if (item.amount > 0.004) {
+            outOfPocketLogs.push({
+              eventTitle: evt.title || 'Doğum Günü',
+              eventDate: evt.date || '',
+              itemTitle: item.title || 'Harcama',
+              payersText:
+                item.payers.length > 0
+                  ? item.payers.map((p) => `${p.familyName} (${formatTRY(p.amount, calc.whole)})`).join(' + ')
+                  : 'Ortak Kumbara',
+              amount: item.amount
+            });
+          }
+        });
+      }
 
       calc.rows.forEach((row) => {
         const fId = row.family.id;
@@ -1050,6 +1119,9 @@
             family: row.family,
             eventCount: 0,
             totalShare: 0,
+            rawOutOfPocket: 0,
+            sentPayments: 0,
+            receivedPayments: 0,
             totalPaidOut: 0,
             remainingNet: 0
           };
@@ -1060,42 +1132,34 @@
         }
         st.totalShare += row.amount;
         if (calc.hasSettlement) {
+          st.rawOutOfPocket += row.paidOutOfPocket;
           st.totalPaidOut += row.paidOutOfPocket;
-        } else if (row.isPaid && !row.isZero) {
-          st.totalPaidOut += row.amount;
         }
       });
 
       if (calc.hasSettlement) {
         calc.transfers.forEach((t) => {
-          if (t.isPaid) {
-            if (famStatsMap[t.fromId]) famStatsMap[t.fromId].totalPaidOut += t.amount;
-            if (t.toId !== '__kumbara__' && famStatsMap[t.toId]) {
-              famStatsMap[t.toId].totalPaidOut -= t.amount;
-            }
-            return;
-          }
           if (famStatsMap[t.fromId]) {
             famStatsMap[t.fromId].remainingNet -= t.amount;
-            notePending(t.fromId, evt.title);
+            notePartyEvent(t.fromId, evt.title);
           }
           if (t.toId === '__kumbara__') {
             kumbaraNet += t.amount;
-            notePending('__kumbara__', evt.title);
+            notePartyEvent('__kumbara__', evt.title);
           } else if (famStatsMap[t.toId]) {
             famStatsMap[t.toId].remainingNet += t.amount;
-            notePending(t.toId, evt.title);
+            notePartyEvent(t.toId, evt.title);
           }
         });
       } else {
         calc.rows.forEach((row) => {
-          if (!row.isZero && !row.isPaid && row.amount > 0.004) {
+          if (!row.isZero && row.amount > 0.004) {
             if (famStatsMap[row.family.id]) {
               famStatsMap[row.family.id].remainingNet -= row.amount;
-              notePending(row.family.id, evt.title);
+              notePartyEvent(row.family.id, evt.title);
             }
             kumbaraNet += row.amount;
-            notePending('__kumbara__', evt.title);
+            notePartyEvent('__kumbara__', evt.title);
           }
         });
       }
@@ -1103,6 +1167,52 @@
       return { evt, calc };
     });
 
+    // 2. Apply recorded partial & full settlement payments from Overview ledger
+    let grandPaidTotal = 0;
+    const paidByPair = {};
+    const paymentHistory = [];
+
+    payments.forEach((p) => {
+      const amt = Math.max(0, Number(p.amount) || 0);
+      if (!p.fromId || !p.toId || amt <= 0.004) return;
+
+      grandPaidTotal += amt;
+      const pairKey = `${p.fromId}->${p.toId}`;
+      paidByPair[pairKey] = (paidByPair[pairKey] || 0) + amt;
+
+      if (famStatsMap[p.fromId]) {
+        famStatsMap[p.fromId].remainingNet += amt;
+        famStatsMap[p.fromId].sentPayments += amt;
+        famStatsMap[p.fromId].totalPaidOut += amt;
+      }
+      if (p.toId === '__kumbara__') {
+        kumbaraNet -= amt;
+      } else if (famStatsMap[p.toId]) {
+        famStatsMap[p.toId].remainingNet -= amt;
+        famStatsMap[p.toId].receivedPayments += amt;
+        famStatsMap[p.toId].totalPaidOut -= amt;
+      }
+
+      const fromFam = findFamilyById(p.fromId, families);
+      const toFam = p.toId === '__kumbara__' ? null : findFamilyById(p.toId, families);
+      paymentHistory.push({
+        id: p.id,
+        fromId: p.fromId,
+        fromName: fromFam ? fromFam.name : 'Aile',
+        fromColor: fromFam?.color || '#E05A47',
+        toId: p.toId,
+        toName: p.toId === '__kumbara__' ? 'Kumbara (Ortak Kasa)' : toFam ? toFam.name : 'Aile',
+        toColor: p.toId === '__kumbara__' ? '#E05A47' : toFam?.color || '#1B9966',
+        amount: roundMoney(amt, whole),
+        date: p.date || '',
+        note: p.note || '',
+        createdAt: p.createdAt || 0
+      });
+    });
+
+    paymentHistory.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+    // 3. Compute minimal remaining net transfers
     const debtors = [];
     const creditors = [];
 
@@ -1131,6 +1241,9 @@
           family: st.family,
           eventCount: st.eventCount,
           totalShare,
+          rawOutOfPocket: roundMoney(st.rawOutOfPocket, whole),
+          sentPayments: roundMoney(st.sentPayments, whole),
+          receivedPayments: roundMoney(st.receivedPayments, whole),
           totalPaidOut,
           remainingNet: net
         };
@@ -1143,6 +1256,13 @@
         name: 'Kumbara (Ortak Kasa)',
         color: '#E05A47',
         remaining: roundedKumbaraNet
+      });
+    } else if (roundedKumbaraNet < -0.004) {
+      debtors.push({
+        id: '__kumbara__',
+        name: 'Kumbara (Ortak Kasa)',
+        color: '#E05A47',
+        remaining: roundMoney(-roundedKumbaraNet, whole)
       });
     }
 
@@ -1157,11 +1277,13 @@
       const amt = Math.min(debtors[i].remaining, creditors[j].remaining);
       const roundedAmt = roundMoney(amt, whole);
       if (roundedAmt > 0.004) {
-        const fromEvents = pendingEventsByParty[debtors[i].id] || new Set();
-        const toEvents = pendingEventsByParty[creditors[j].id] || new Set();
+        const fromEvents = eventNamesByParty[debtors[i].id] || new Set();
+        const toEvents = eventNamesByParty[creditors[j].id] || new Set();
         const sharedEvents = [...fromEvents].filter((name) => toEvents.has(name));
         const sourceNames = sharedEvents.length > 0 ? sharedEvents : [...fromEvents];
+        const pairKey = `${debtors[i].id}->${creditors[j].id}`;
         transfers.push({
+          key: pairKey,
           fromId: debtors[i].id,
           fromName: debtors[i].name,
           fromColor: debtors[i].color,
@@ -1169,6 +1291,7 @@
           toName: creditors[j].name,
           toColor: creditors[j].color,
           amount: roundedAmt,
+          paidOnPair: roundMoney(paidByPair[pairKey] || 0, whole),
           sourceNames
         });
         netRemainingTotal += roundedAmt;
@@ -1183,17 +1306,17 @@
     grandPaidTotal = roundMoney(grandPaidTotal, whole);
     netRemainingTotal = roundMoney(netRemainingTotal, whole);
 
-    const denom = roundMoney(grandPaidTotal + grandRemainingRaw, whole);
+    const denom = roundMoney(grandPaidTotal + netRemainingTotal, whole);
     const percent =
       denom > 0
         ? Math.min(100, Math.round((grandPaidTotal / denom) * 100))
-        : sortedEvents.length > 0 && completedCount === sortedEvents.length && grandTotalSpent > 0
+        : sortedEvents.length > 0 && grandTotalSpent > 0 && transfers.length === 0
         ? 100
         : 0;
 
     return {
       eventCount: sortedEvents.length,
-      completedCount,
+      paymentCount: paymentHistory.length,
       grandTotalSpent,
       grandPaidTotal,
       netRemainingTotal,
@@ -1201,6 +1324,8 @@
       whole,
       familyRows,
       transfers,
+      paymentHistory,
+      outOfPocketLogs,
       eventItems,
       isAllComplete: sortedEvents.length > 0 && transfers.length === 0 && grandTotalSpent > 0
     };
@@ -1209,7 +1334,7 @@
   // ---------- Rendering ----------
   function renderAll(opts = {}) {
     applyReadonlyChrome();
-    const summary = calculateAllEventsSummary(state.events, state.families);
+    const summary = calculateAllEventsSummary(state.events, state.families, state.settlementPayments);
     renderSidebar(summary);
 
     const ovEl = document.getElementById('overviewView');
@@ -1242,14 +1367,19 @@
       countMeta.textContent = `${summary.eventCount} doğum günü`;
     }
 
-    // Net Settlement List (Kim Kime Ne Kadar Borçlu?)
+    const lockOvToggle = document.getElementById('lockOverviewPayToggle');
+    if (lockOvToggle) {
+      lockOvToggle.checked = Boolean(state.lockOverviewPayments);
+    }
+
+    // Net Settlement List (Kim Kime Ne Kadar Borçlu? + Kısmi / Tam Ödeme Girişi)
+    const allowPay = canEnterOverviewPayments();
     const settlementList = document.getElementById('overviewSettlementList');
     const settlementSub = document.getElementById('overviewSettlementSub');
     if (settlementSub) {
-      settlementSub.textContent =
-        summary.eventCount > 1
-          ? `${summary.eventCount} doğum günündeki ödenmemiş hesaplar karşılıklı mahsuplaştırıldı`
-          : 'Tüm doğum günlerindeki güncel kalan net borç ve alacak tablosu';
+      settlementSub.textContent = allowPay
+        ? 'Ödeme yaptığınızda "Ödeme Gir" tuşuyla kısmi veya tam tutar girin — kalan borçtan otomatik düşer'
+        : 'Tüm doğum günleri birleştirilip yapılan ödemeler düşüldükten sonraki güncel net tablo';
     }
     if (settlementList) {
       if (summary.transfers.length === 0) {
@@ -1266,8 +1396,16 @@
                 : t.sourceNames.length > 1
                 ? `${t.sourceNames.length} etkinlikten net (${t.sourceNames.slice(0, 2).join(', ')}${t.sourceNames.length > 2 ? '…' : ''})`
                 : '';
+            const partialBadge =
+              t.paidOnPair > 0.004
+                ? `<span class="partial-paid-badge">✓ ${escapeHtml(formatTRY(t.paidOnPair, summary.whole))} ödendi</span>`
+                : '';
+            const payBtnHtml = allowPay
+              ? `<button class="pay-enter-btn" type="button" data-open-pay-from="${escapeHtml(t.fromId)}" data-open-pay-to="${escapeHtml(t.toId)}" data-open-pay-max="${escapeHtml(t.amount)}">💳 Ödeme Gir</button>`
+              : '';
+            const flashClass = lastFlashKey === `ov:${t.key}` ? 'just-paid' : '';
             return `
-              <div class="transfer-row">
+              <div class="transfer-row ${flashClass}">
                 <div class="transfer-flow-wrap">
                   <div class="transfer-flow">
                     <span class="transfer-party">
@@ -1280,10 +1418,11 @@
                       ${escapeHtml(t.toName)}
                     </span>
                   </div>
-                  ${srcLabel ? `<div class="transfer-sub-meta">🎂 ${escapeHtml(srcLabel)}</div>` : ''}
+                  ${srcLabel || partialBadge ? `<div class="transfer-sub-meta">${srcLabel ? `🎂 ${escapeHtml(srcLabel)}` : ''}${partialBadge}</div>` : ''}
                 </div>
                 <div class="transfer-right">
                   <strong class="transfer-amount">${escapeHtml(formatTRY(t.amount, summary.whole))}</strong>
+                  ${payBtnHtml}
                 </div>
               </div>
             `;
@@ -1292,6 +1431,17 @@
       }
     }
 
+    const openAllBtn = document.getElementById('openAllPaymentsBtn');
+    if (openAllBtn) {
+      openAllBtn.textContent =
+        summary.paymentCount > 0
+          ? `📊 Tüm Ödemeleri Görüntüle (${summary.paymentCount})`
+          : '📊 Tüm Ödemeleri Görüntüle';
+    }
+
+    // Keep All Payments Modal synced if open (and always populated)
+    renderAllPaymentsModal(summary);
+
     // KPI Cards
     animateCurrency('ovKpiTotal', summary.grandTotalSpent, summary.whole);
     const ovEventsSub = document.getElementById('ovKpiEventsSub');
@@ -1299,7 +1449,7 @@
 
     animateCurrency('ovKpiPaid', summary.grandPaidTotal, summary.whole);
     const ovCompSub = document.getElementById('ovKpiCompletedSub');
-    if (ovCompSub) ovCompSub.textContent = `${summary.completedCount} / ${summary.eventCount} etkinlik tamam`;
+    if (ovCompSub) ovCompSub.textContent = `${summary.paymentCount} ödeme kaydı`;
 
     animateCurrency('ovKpiRemaining', summary.netRemainingTotal, summary.whole);
     const ovTrSub = document.getElementById('ovKpiTransfersSub');
@@ -1322,71 +1472,30 @@
     if (ovProgPct) ovProgPct.textContent = `%${summary.percent}`;
     if (ovProgFill) ovProgFill.style.width = `${summary.percent}%`;
 
-    // Family Cumulative Balances
-    const famList = document.getElementById('overviewFamiliesList');
-    if (famList) {
-      if (summary.familyRows.length === 0) {
-        famList.innerHTML = `<div class="empty-box">Henüz aktif aile verisi bulunmuyor.</div>`;
-      } else {
-        famList.innerHTML = summary.familyRows
-          .map((row) => {
-            const fam = row.family;
-            let statusHtml = `<span class="net-pill settled">✓ Denk</span>`;
-            let isSettledOrCred = true;
-            if (row.remainingNet > 0.004) {
-              statusHtml = `<span class="net-pill creditor">+${escapeHtml(formatTRY(row.remainingNet, summary.whole))} Alacaklı</span>`;
-            } else if (row.remainingNet < -0.004) {
-              statusHtml = `<span class="net-pill debtor">${escapeHtml(formatTRY(-row.remainingNet, summary.whole))} Borçlu</span>`;
-              isSettledOrCred = false;
-            }
-            const extraBadge = fam.isCore ? '' : `<span class="chip-tag extra">Ekstra</span>`;
-            return `
-              <div class="payment-row ${isSettledOrCred ? 'is-paid' : ''}">
-                <div class="family-cell">
-                  <div class="family-color-bar" style="background: ${escapeHtml(fam.color || '#E05A47')}"></div>
-                  <div>
-                    <div class="family-title-line">
-                      <span class="family-name">${escapeHtml(fam.name)}</span>
-                      ${extraBadge}
-                    </div>
-                    <div class="amount-sub-line">${row.eventCount} doğum gününde yer aldı</div>
-                  </div>
-                </div>
-                <div class="weight-cell">
-                  <span class="cell-label-mobile">Ödediği</span>
-                  <span class="weight-badge">Ödenen: ${escapeHtml(formatTRY(row.totalPaidOut, summary.whole))}</span>
-                </div>
-                <div class="amount-cell">
-                  <span class="cell-label-mobile">Toplam Pay</span>
-                  <div class="amount-value">${escapeHtml(formatTRY(row.totalShare, summary.whole))}</div>
-                  <div class="amount-sub-line">Toplam düşen pay</div>
-                </div>
-                <div class="status-cell">
-                  ${statusHtml}
-                </div>
-              </div>
-            `;
-          })
-          .join('');
-      }
+    // Celebrate with confetti when all debts hit ₺0
+    if (lastOverviewComplete === false && summary.isAllComplete && summary.grandTotalSpent > 0) {
+      launchConfetti();
+      showToast('🎉 Harika! Tüm borçlar %100 kapandı! 👻', 3800);
     }
+    lastOverviewComplete = summary.isAllComplete;
+    lastFlashKey = null;
 
     // Clickable Events Grid
     const evList = document.getElementById('overviewEventsList');
     if (evList) {
       evList.innerHTML = summary.eventItems
         .map(({ evt, calc }) => {
-          const badge = calc.isComplete
-            ? `<span class="mini-status done">✓ Tamam</span>`
-            : `<span class="mini-status pending">${calc.paidFamilyCount}/${calc.payableFamilyCount}</span>`;
+          const badgeTxt = calc.hasSettlement
+            ? `${calc.transfers.length} transfer`
+            : `${calc.rows.length} aile`;
           return `
-            <button class="overview-event-card ${calc.isComplete ? 'is-complete' : ''}" type="button" data-open-event="${escapeHtml(evt.id)}">
+            <button class="overview-event-card" type="button" data-open-event="${escapeHtml(evt.id)}">
               <div class="ov-ev-top">
                 <div>
                   <div class="ov-ev-title">${escapeHtml(evt.title || 'İsimsiz Doğum Günü')}</div>
                   <div class="ov-ev-date">${escapeHtml(formatDateTR(evt.date))}</div>
                 </div>
-                ${badge}
+                <span class="mini-status pending">${escapeHtml(badgeTxt)}</span>
               </div>
               <div class="ov-ev-bottom">
                 <span class="ov-ev-amount">${escapeHtml(formatTRY(calc.giftAmount, calc.whole))}</span>
@@ -1396,6 +1505,128 @@
           `;
         })
         .join('');
+    }
+  }
+
+  function renderAllPaymentsModal(summary) {
+    const subEl = document.getElementById('allPaymentsModalSub');
+    if (subEl) {
+      subEl.textContent = `${summary.eventCount} doğum günü · Toplam harcama ${formatTRY(summary.grandTotalSpent, summary.whole)} · Ödenen ${formatTRY(summary.grandPaidTotal, summary.whole)} · Kalan ${formatTRY(summary.netRemainingTotal, summary.whole)}`;
+    }
+
+    // 1. Complete Family Ledger from the beginning
+    const famLedgerEl = document.getElementById('allPaymentsFamilyLedger');
+    if (famLedgerEl) {
+      if (summary.familyRows.length === 0) {
+        famLedgerEl.innerHTML = `<div class="empty-box">Henüz aktif aile verisi bulunmuyor.</div>`;
+      } else {
+        famLedgerEl.innerHTML = summary.familyRows
+          .map((row) => {
+            const fam = row.family;
+            let statusHtml = `<span class="net-pill settled">✓ Denk (Borç/Alacak Yok)</span>`;
+            let isSettled = true;
+            if (row.remainingNet > 0.004) {
+              statusHtml = `<span class="net-pill creditor">+${escapeHtml(formatTRY(row.remainingNet, summary.whole))} Ödeme Alacak</span>`;
+            } else if (row.remainingNet < -0.004) {
+              statusHtml = `<span class="net-pill debtor">${escapeHtml(formatTRY(-row.remainingNet, summary.whole))} Borçlu</span>`;
+              isSettled = false;
+            }
+            const extraBadge = fam.isCore ? '' : `<span class="chip-tag extra">Ekstra</span>`;
+            return `
+              <div class="ledger-family-card ${isSettled ? 'is-settled' : ''}">
+                <div class="ledger-family-top">
+                  <div class="ledger-family-name">
+                    <span class="ledger-color-dot" style="background:${escapeHtml(fam.color || '#E05A47')}"></span>
+                    <span>${escapeHtml(fam.name)}</span>
+                    ${extraBadge}
+                  </div>
+                  ${statusHtml}
+                </div>
+                <div class="ledger-metrics-grid">
+                  <div class="ledger-metric">
+                    <span class="ledger-metric-label">Yaptığı Harcama</span>
+                    <strong class="ledger-metric-val">${escapeHtml(formatTRY(row.rawOutOfPocket, summary.whole))}</strong>
+                  </div>
+                  <div class="ledger-metric">
+                    <span class="ledger-metric-label">Düşen Toplam Pay</span>
+                    <strong class="ledger-metric-val">${escapeHtml(formatTRY(row.totalShare, summary.whole))}</strong>
+                  </div>
+                  <div class="ledger-metric">
+                    <span class="ledger-metric-label">Yaptığı Ödeme</span>
+                    <strong class="ledger-metric-val ${row.sentPayments > 0 ? 'is-green' : ''}">${escapeHtml(formatTRY(row.sentPayments, summary.whole))}</strong>
+                  </div>
+                  <div class="ledger-metric">
+                    <span class="ledger-metric-label">Aldığı Ödeme</span>
+                    <strong class="ledger-metric-val ${row.receivedPayments > 0 ? 'is-green' : ''}">${escapeHtml(formatTRY(row.receivedPayments, summary.whole))}</strong>
+                  </div>
+                </div>
+              </div>
+            `;
+          })
+          .join('');
+      }
+    }
+
+    // 2. Recorded Payments History
+    const histCountEl = document.getElementById('allPaymentsHistoryCount');
+    if (histCountEl) histCountEl.textContent = String(summary.paymentHistory.length);
+
+    const histList = document.getElementById('overviewPaymentsHistoryList');
+    const allowPay = canEnterOverviewPayments();
+    if (histList) {
+      if (summary.paymentHistory.length === 0) {
+        histList.innerHTML = `<div class="empty-box">Henüz ödeme kaydı girilmedi. Ana sayfadaki "💳 Ödeme Gir" tuşuyla kısmi veya tam ödeme ekleyebilirsiniz.</div>`;
+      } else {
+        histList.innerHTML = summary.paymentHistory
+          .map((p) => {
+            const metaParts = [];
+            if (p.date) metaParts.push(formatDateTR(p.date));
+            if (p.note) metaParts.push(p.note);
+            const undoBtn = allowPay
+              ? `<button class="btn btn-xs btn-danger-ghost" type="button" data-delete-settlement-pay="${escapeHtml(p.id)}" title="Bu ödemeyi geri al">Geri Al</button>`
+              : '';
+            return `
+              <div class="history-row">
+                <div class="history-left">
+                  <div class="history-flow">
+                    <span>✅ ${escapeHtml(p.fromName)}</span>
+                    <span class="transfer-arrow">➔</span>
+                    <span>${escapeHtml(p.toName)}</span>
+                  </div>
+                  ${metaParts.length > 0 ? `<div class="history-meta">${escapeHtml(metaParts.join(' · '))}</div>` : ''}
+                </div>
+                <div class="history-right">
+                  <strong class="history-amount">+${escapeHtml(formatTRY(p.amount, summary.whole))}</strong>
+                  ${undoBtn}
+                </div>
+              </div>
+            `;
+          })
+          .join('');
+      }
+    }
+
+    // 3. Out-of-Pocket Expenses Breakdown Across All Birthdays
+    const expLedgerEl = document.getElementById('allPaymentsExpensesLedger');
+    if (expLedgerEl) {
+      if (!summary.outOfPocketLogs || summary.outOfPocketLogs.length === 0) {
+        expLedgerEl.innerHTML = `<div class="empty-box">Çoklu harcama kalemi girilmiş doğum günü bulunmuyor.</div>`;
+      } else {
+        expLedgerEl.innerHTML = summary.outOfPocketLogs
+          .map((log) => {
+            const datePart = log.eventDate ? ` · ${formatDateTR(log.eventDate)}` : '';
+            return `
+              <div class="ledger-expense-row">
+                <div>
+                  <div class="ledger-expense-title">🎂 ${escapeHtml(log.eventTitle)} — ${escapeHtml(log.itemTitle)}</div>
+                  <div class="ledger-expense-sub">Peşin Ödeyen: ${escapeHtml(log.payersText)}${escapeHtml(datePart)}</div>
+                </div>
+                <strong class="ledger-expense-amt">${escapeHtml(formatTRY(log.amount, summary.whole))}</strong>
+              </div>
+            `;
+          })
+          .join('');
+      }
     }
   }
 
@@ -1482,15 +1713,15 @@
       .map((evt) => {
         const calc = calculateEvent(evt, state.families);
         const active = currentView === 'event' && evt.id === state.activeEventId ? 'active' : '';
-        const statusHtml = calc.isComplete
-          ? `<span class="mini-status done">✓ Tamam</span>`
-          : `<span class="mini-status pending">${calc.paidFamilyCount}/${calc.payableFamilyCount}</span>`;
+        const badgeTxt = calc.hasSettlement
+          ? `${calc.transfers.length} transfer`
+          : `${calc.rows.length} aile`;
 
         return `
           <button class="event-item ${active}" type="button" data-select-event="${escapeHtml(evt.id)}">
             <div class="event-item-top">
               <span class="event-item-title">${escapeHtml(evt.title || 'İsimsiz Doğum Günü')}</span>
-              ${statusHtml}
+              <span class="mini-status pending">${escapeHtml(badgeTxt)}</span>
             </div>
             <div class="event-item-meta">
               <span>${escapeHtml(formatDateTR(evt.date))}</span>
@@ -1511,13 +1742,8 @@
 
     // Header & status
     const statusPill = document.getElementById('eventStatusPill');
-    if (calc.isComplete) {
-      statusPill.textContent = '✓ Tahsilat Tamamlandı';
-      statusPill.classList.add('complete');
-    } else {
-      statusPill.textContent = calc.hasSettlement ? '🧾 Çoklu Harcama & Mahsup' : '🎂 Aktif Kumbara';
-      statusPill.classList.remove('complete');
-    }
+    statusPill.textContent = calc.hasSettlement ? '🧾 Çoklu Harcama & Mahsup' : '🎂 Doğum Günü';
+    statusPill.classList.remove('complete');
 
     document.getElementById('heroDateDisplay').textContent = formatDateTR(evt.date);
 
@@ -1610,43 +1836,32 @@
     }
     metaBar.innerHTML = metaPills.join('');
 
-    // KPI Cards
-    const kpiCards = document.querySelectorAll('.kpi-card .kpi-label');
-    if (kpiCards.length >= 3) {
-      kpiCards[0].textContent = calc.isDetailed ? 'Toplam Harcama' : 'Toplam Hediye';
-      kpiCards[1].textContent = calc.hasSettlement ? 'Ödenen Transferler' : 'Ödenen Toplam';
-      kpiCards[2].textContent = calc.hasSettlement ? 'Kalan Mahsup' : 'Kalan Ödenecek';
+    // KPI Cards (Informational per-birthday breakdown; actual payments live on Overview)
+    const eventKpiLabels = document.querySelectorAll('#eventView .kpi-card .kpi-label');
+    if (eventKpiLabels.length >= 1) {
+      eventKpiLabels[0].textContent = calc.isDetailed ? 'Toplam Harcama' : 'Toplam Hediye';
     }
 
     animateCurrency('kpiTotal', calc.giftAmount, calc.whole);
     document.getElementById('kpiUnitMeta').textContent = `1 katsayı = ${formatTRY(calc.unitCost, false)}`;
-    animateCurrency('kpiPaid', calc.paidTotal, calc.whole);
-    document.getElementById('kpiPaidCount').textContent = calc.hasSettlement
-      ? `${calc.paidFamilyCount} / ${calc.payableFamilyCount} transfer ödendi`
-      : `${calc.paidFamilyCount} / ${calc.payableFamilyCount} aile ödedi`;
-    animateCurrency('kpiRemaining', calc.remainingTotal, calc.whole);
-    document.getElementById('kpiRemainingCount').textContent =
-      calc.remainingFamilyCount === 0 && calc.giftAmount > 0
-        ? 'Tüm hesaplar kapandı!'
-        : calc.hasSettlement
-        ? `${calc.remainingFamilyCount} transfer bekliyor`
-        : `${calc.remainingFamilyCount} aile bekliyor`;
     document.getElementById('kpiWeight').textContent = formatWeight(calc.totalWeight);
     document.getElementById('kpiExcludedInfo').textContent =
       isGroup && calc.excludedMemberName
         ? `${calc.excludedMemberName} hariç tutuldu`
         : 'Tüm aktif kişiler dahil';
 
-    // Progress Bar & %100 Confetti Celebration (fires only on transition from incomplete -> complete)
-    document.getElementById('progressPercent').textContent = `%${calc.percent}`;
-    document.getElementById('progressFill').style.width = `${calc.percent}%`;
+    const kpiFamCount = document.getElementById('kpiFamilyCount');
+    if (kpiFamCount) kpiFamCount.textContent = String(calc.rows.length);
+    const kpiFamSub = document.getElementById('kpiFamilySub');
+    if (kpiFamSub) kpiFamSub.textContent = 'Aile bazlı katsayı paylaşımı';
 
-    const prevComplete = lastCompleteByEvent[evt.id];
-    if (prevComplete === false && calc.isComplete && calc.giftAmount > 0) {
-      launchConfetti();
-      showToast('🎉 Harika! Tüm ödemeler %100 tamamlandı! 👻', 3600);
+    animateCurrency('kpiOutOfPocket', calc.hasSettlement ? calc.totalAssignedPayers : calc.giftAmount, calc.whole);
+    const kpiTrSub = document.getElementById('kpiTransferSub');
+    if (kpiTrSub) {
+      kpiTrSub.textContent = calc.hasSettlement
+        ? `${calc.transfers.length} mahsup · Ödeme Ana Sayfada`
+        : 'Ödemeler Ana Sayfadan girilir';
     }
-    lastCompleteByEvent[evt.id] = calc.isComplete;
 
     // Expenses Card
     renderExpensesCard(evt, calc, ro, opts);
@@ -1654,17 +1869,11 @@
     // Family Toggles Grid
     renderFamilyToggles(evt);
 
-    // Rounding toggle, Lock toggle & Bulk buttons
+    // Rounding toggle
     document.getElementById('roundToggle').checked = Boolean(evt.roundToWholeTL);
-    const lockToggle = document.getElementById('lockMemberPayToggle');
-    if (lockToggle) lockToggle.checked = Boolean(evt.lockMemberPayments);
-    document.getElementById('markAllPaidBtn').classList.toggle('hidden', calc.hasSettlement);
-    document.getElementById('markAllUnpaidBtn').classList.toggle('hidden', calc.hasSettlement);
     document.getElementById('paymentsSubtitle').textContent = calc.hasSettlement
-      ? 'Her ailenin katsayı payı, peşin ödediği tutar ve net alacak/borç durumu'
-      : canTogglePayments(evt) && ro
-      ? 'Ödemenizi yaptıysanız kendi ailenizin durum butonuna tıklayıp işaretleyebilirsiniz'
-      : 'Her ailenin aktif katsayı oranına göre ödeyeceği tutar ve ödeme durumu';
+      ? 'Her ailenin katsayı payı, peşin ödediği tutar ve bu doğum günündeki net durumu'
+      : 'Her ailenin aktif katsayı oranına göre bu doğum günündeki payı';
 
     // Payments List
     renderPaymentsList(evt, calc);
@@ -1673,8 +1882,6 @@
     document.getElementById('footerWeightSummary').textContent = calc.hasSettlement
       ? `Toplam ${formatWeight(calc.totalWeight)} katsayı · ${calc.transfers.length} mahsup transferi`
       : `Toplam ${formatWeight(calc.totalWeight)} aktif katsayı · ${calc.rows.length} aile`;
-    animateCurrency('footerPaidTotal', calc.paidTotal, calc.whole);
-    animateCurrency('footerRemainingTotal', calc.remainingTotal, calc.whole);
     animateCurrency('footerGrandTotal', calc.sumAllocated, calc.whole);
 
     // Settlement Transfers Card
@@ -1901,18 +2108,10 @@
             rowPaidStyle = true;
           }
         } else {
-          rowPaidStyle = row.isPaid && !row.isZero;
-          const allowPayBtn = canTogglePayments(evt);
           if (row.isZero) {
             statusHtml = `<span class="pay-status-static paid">🎂 Hariç</span>`;
-          } else if (!allowPayBtn) {
-            statusHtml = row.isPaid
-              ? `<span class="pay-status-static paid">✓ Ödendi</span>`
-              : `<span class="pay-status-static unpaid">⏳ Ödemedi</span>`;
           } else {
-            statusHtml = row.isPaid
-              ? `<button class="pay-toggle-btn paid" type="button" data-toggle-paid="${escapeHtml(fam.id)}">✓ Ödendi</button>`
-              : `<button class="pay-toggle-btn unpaid" type="button" data-toggle-paid="${escapeHtml(fam.id)}">⏳ Ödemedi</button>`;
+            statusHtml = `<span class="net-pill debtor">${escapeHtml(formatTRY(row.amount, calc.whole))} Pay</span>`;
           }
         }
 
@@ -1966,21 +2165,10 @@
       return;
     }
 
-    const allowPayBtn = canTogglePayments(evt);
     listEl.innerHTML = calc.transfers
       .map((t) => {
-        const statusBtn = !allowPayBtn
-          ? t.isPaid
-            ? `<span class="pay-status-static paid">✓ Ödendi</span>`
-            : `<span class="pay-status-static unpaid">⏳ Ödemedi</span>`
-          : t.isPaid
-          ? `<button class="pay-toggle-btn paid" type="button" data-toggle-transfer="${escapeHtml(t.key)}">✓ Ödendi</button>`
-          : `<button class="pay-toggle-btn unpaid" type="button" data-toggle-transfer="${escapeHtml(t.key)}">⏳ Ödemedi</button>`;
-
-        const flashClass = lastFlashKey === `transfer:${t.key}` ? 'just-paid' : '';
-
         return `
-          <div class="transfer-row ${t.isPaid ? 'is-paid' : ''} ${flashClass}">
+          <div class="transfer-row">
             <div class="transfer-flow">
               <span class="transfer-party">
                 <span class="party-dot" style="background:${escapeHtml(t.fromColor)}"></span>
@@ -1994,7 +2182,6 @@
             </div>
             <div class="transfer-right">
               <strong class="transfer-amount">${escapeHtml(formatTRY(t.amount, calc.whole))}</strong>
-              ${statusBtn}
             </div>
           </div>
         `;
@@ -2772,7 +2959,7 @@
     ctx.fillStyle = 'rgba(255, 253, 249, 0.84)';
     ctx.font = '500 20px "Plus Jakarta Sans", sans-serif';
     ctx.fillText(
-      `✓ ${summary.completedCount}/${summary.eventCount} etkinlik tamamlandı  •  Güncel net mahsup`,
+      `✓ ${summary.paymentCount} ödeme kaydı  •  Güncel net mahsup`,
       padX + 36,
       275
     );
@@ -2968,7 +3155,7 @@
     function openCurrentPngModal() {
       if (currentView === 'overview') {
         currentCardModalMode = 'overview';
-        const summary = calculateAllEventsSummary(state.events, state.families);
+        const summary = calculateAllEventsSummary(state.events, state.families, state.settlementPayments);
         renderOverviewCardCanvas(summary);
       } else {
         currentCardModalMode = 'event';
@@ -2994,6 +3181,8 @@
     if (sidebarOvBtn) sidebarOvBtn.addEventListener('click', openOverviewView);
     const backOvBtn = document.getElementById('backToOverviewBtn');
     if (backOvBtn) backOvBtn.addEventListener('click', openOverviewView);
+    const goToOverviewPayBtn = document.getElementById('goToOverviewPayBtn');
+    if (goToOverviewPayBtn) goToOverviewPayBtn.addEventListener('click', openOverviewView);
 
     const ovEventsEl = document.getElementById('overviewEventsList');
     if (ovEventsEl) {
@@ -3356,159 +3545,329 @@
       renderAll();
     });
 
-    // Admin Lock Member Payments Toggle
-    const lockToggleEl = document.getElementById('lockMemberPayToggle');
-    if (lockToggleEl) {
-      lockToggleEl.addEventListener('change', (e) => {
-        const evt = getActiveEvent();
-        evt.lockMemberPayments = e.target.checked;
+    // Admin Lock Overview Payments Toggle
+    const lockOvToggleEl = document.getElementById('lockOverviewPayToggle');
+    if (lockOvToggleEl) {
+      lockOvToggleEl.addEventListener('change', (e) => {
+        state.lockOverviewPayments = e.target.checked;
         saveState();
         renderAll();
         showToast(
-          evt.lockMemberPayments
-            ? '🔒 Bu etkinlikte üye ödeme işaretlemesi kilitlendi.'
-            : '🔓 Grup üyeleri ödeme durumunu işaretleyebilir.'
+          state.lockOverviewPayments
+            ? '🔒 Grup üyelerinin ödeme girişi kilitlendi.'
+            : '🔓 Grup üyeleri ana sayfadan kısmi/tam ödeme girebilir.'
         );
       });
     }
 
-    async function togglePaymentStatus(kind, targetKey, clickEvent) {
-      const evt = getActiveEvent();
-      if (!evt || !canTogglePayments(evt)) return;
-
-      const isMemberAction = isReadonly();
-      const currentPaid =
-        kind === 'family'
-          ? Boolean(evt.paidMap && evt.paidMap[targetKey])
-          : Boolean(evt.transferPaidMap && evt.transferPaidMap[targetKey]);
-      const nextPaid = !currentPaid;
-
-      // In member (non-admin) mode, ask a quick confirmation to prevent accidental taps on mobile
-      if (isMemberAction) {
-        let label = 'Bu ödeme';
-        if (kind === 'family') {
-          const fam = findFamilyById(targetKey);
-          if (fam) label = `${fam.name} ödemesi`;
-        } else {
-          const [fromId, toId] = targetKey.split('->');
-          const fromFam = findFamilyById(fromId);
-          const toFam = toId === '__kumbara__' ? { name: 'Kumbara' } : findFamilyById(toId);
-          label = `${fromFam?.name || ''} ➔ ${toFam?.name || ''} transferi`;
-        }
-        const statusWord = nextPaid ? 'Ödendi' : 'Ödemedi';
-        if (!confirm(`${label} "${statusWord}" olarak işaretlensin mi?`)) return;
+    // ---------- Overview Partial / Full Settlement Payment Modal ----------
+    function populateManualPaymentSelects() {
+      const fromSel = document.getElementById('payFromSelect');
+      const toSel = document.getElementById('payToSelect');
+      if (!fromSel || !toSel) return;
+      const famOpts = state.families
+        .map((f) => `<option value="${escapeHtml(f.id)}">${escapeHtml(f.name)}</option>`)
+        .join('');
+      fromSel.innerHTML = famOpts;
+      toSel.innerHTML = `${famOpts}<option value="__kumbara__">Kumbara (Ortak Kasa)</option>`;
+      if (state.families.length > 1) {
+        toSel.value = state.families[1].id;
       }
-
-      if (kind === 'family') {
-        evt.paidMap = evt.paidMap || {};
-        evt.paidMap[targetKey] = nextPaid;
-      } else {
-        evt.transferPaidMap = evt.transferPaidMap || {};
-        evt.transferPaidMap[targetKey] = nextPaid;
-      }
-
-      if (nextPaid) {
-        lastFlashKey = `${kind}:${targetKey}`;
-        if (clickEvent) {
-          spawnGhostBurst(clickEvent.clientX, clickEvent.clientY, 3);
-        }
-      }
-
-      // Member in Live Cloud Mode -> PATCH /api/kumbara/pay (no PIN needed, server updates ONLY payment status)
-      if (isMemberAction && isCloudMode && !isPreviewReadonly) {
-        renderAll();
-        try {
-          const res = await fetch('/api/kumbara/pay', {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              eventId: evt.id,
-              kind,
-              targetKey,
-              paid: nextPaid
-            })
-          });
-          const json = await res.json().catch(() => ({}));
-          if (!res.ok || !json.ok) {
-            // Revert on failure
-            if (kind === 'family') evt.paidMap[targetKey] = currentPaid;
-            else evt.transferPaidMap[targetKey] = currentPaid;
-            renderAll();
-            showToast(json.error || 'Ödeme durumu kaydedilemedi.', 3400);
-            return;
-          }
-          cloudUpdatedAt = json.updatedAt || new Date().toISOString();
-          renderAll();
-          showToast(nextPaid ? '✅ Ödeme kaydedildi ve herkese yansıdı!' : '⏳ Ödeme durumu güncellendi.');
-        } catch (_) {
-          if (kind === 'family') evt.paidMap[targetKey] = currentPaid;
-          else evt.transferPaidMap[targetKey] = currentPaid;
-          renderAll();
-          showToast('Bağlantı hatası: ödeme kaydedilemedi.', 3400);
-        }
-        return;
-      }
-
-      // Admin or preview/local mode
-      if (!isPreviewReadonly) {
-        saveState();
-      }
-      renderAll();
     }
 
-    // Payment Status Toggle (Simple Mode)
-    document.getElementById('paymentsList').addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-toggle-paid]');
+    function openPaymentEntryModal(opts) {
+      if (!canEnterOverviewPayments()) {
+        showToast('Ödeme girişi yönetici tarafından kilitlenmiş.');
+        return;
+      }
+      const isManual = Boolean(opts && opts.isManual);
+      const bannerEl = document.getElementById('paymentPairBanner');
+      const manualEl = document.getElementById('paymentManualPickers');
+      const quickEl = document.getElementById('paymentQuickBtns');
+      const fullBtn = document.getElementById('payQuickFullBtn');
+      const halfBtn = document.getElementById('payQuickHalfBtn');
+      const amtInput = document.getElementById('paymentAmountInput');
+      const noteInput = document.getElementById('paymentNoteInput');
+      const errBox = document.getElementById('paymentEntryError');
+
+      errBox.classList.add('hidden');
+      noteInput.value = '';
+      amtInput.value = '';
+
+      if (isManual) {
+        pendingPaymentDraft = { isManual: true, maxAmount: 0 };
+        bannerEl.classList.add('hidden');
+        manualEl.classList.remove('hidden');
+        quickEl.classList.add('hidden');
+        populateManualPaymentSelects();
+      } else {
+        const fromFam = findFamilyById(opts.fromId);
+        const toFam = opts.toId === '__kumbara__' ? null : findFamilyById(opts.toId);
+        const fromName = fromFam ? fromFam.name : 'Aile';
+        const toName = opts.toId === '__kumbara__' ? 'Kumbara (Ortak Kasa)' : toFam ? toFam.name : 'Aile';
+        const fromColor = fromFam?.color || '#E05A47';
+        const toColor = opts.toId === '__kumbara__' ? '#E05A47' : toFam?.color || '#1B9966';
+        const maxAmount = Math.max(0, Number(opts.maxAmount) || 0);
+        const summary = calculateAllEventsSummary(state.events, state.families, state.settlementPayments);
+
+        pendingPaymentDraft = {
+          isManual: false,
+          fromId: opts.fromId,
+          toId: opts.toId,
+          fromName,
+          toName,
+          fromColor,
+          toColor,
+          maxAmount,
+          whole: summary.whole
+        };
+
+        bannerEl.classList.remove('hidden');
+        manualEl.classList.add('hidden');
+        bannerEl.innerHTML = `
+          <div class="payment-pair-flow">
+            <span class="transfer-party"><span class="party-dot" style="background:${escapeHtml(fromColor)}"></span>${escapeHtml(fromName)}</span>
+            <span class="transfer-arrow">➔</span>
+            <span class="transfer-party"><span class="party-dot" style="background:${escapeHtml(toColor)}"></span>${escapeHtml(toName)}</span>
+          </div>
+          <div class="payment-pair-remaining">Kalan borç: <strong>${escapeHtml(formatTRY(maxAmount, summary.whole))}</strong></div>
+        `;
+
+        if (maxAmount > 0.004) {
+          const halfVal = roundMoney(maxAmount / 2, summary.whole);
+          quickEl.classList.remove('hidden');
+          fullBtn.textContent = `Tamamını Öde (${formatTRY(maxAmount, summary.whole)})`;
+          fullBtn.dataset.quickVal = String(maxAmount);
+          halfBtn.textContent = `Yarısı (${formatTRY(halfVal, summary.whole)})`;
+          halfBtn.dataset.quickVal = String(halfVal);
+        } else {
+          quickEl.classList.add('hidden');
+        }
+      }
+
+      openModal('paymentEntryModal');
+      setTimeout(() => amtInput.focus(), 40);
+    }
+
+    const payQuickFullBtn = document.getElementById('payQuickFullBtn');
+    const payQuickHalfBtn = document.getElementById('payQuickHalfBtn');
+    [payQuickFullBtn, payQuickHalfBtn].forEach((btn) => {
       if (!btn) return;
-      togglePaymentStatus('family', btn.dataset.togglePaid, e);
-    });
-
-    // Settlement Transfer Paid Toggle
-    document.getElementById('settlementList').addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-toggle-transfer]');
-      if (!btn) return;
-      togglePaymentStatus('transfer', btn.dataset.toggleTransfer, e);
-    });
-
-    document.getElementById('markAllTransfersPaidBtn').addEventListener('click', () => {
-      const evt = getActiveEvent();
-      const calc = calculateEvent(evt, state.families);
-      evt.transferPaidMap = evt.transferPaidMap || {};
-      calc.transfers.forEach((t) => {
-        evt.transferPaidMap[t.key] = true;
+      btn.addEventListener('click', () => {
+        const amtInput = document.getElementById('paymentAmountInput');
+        if (amtInput && btn.dataset.quickVal) {
+          amtInput.value = btn.dataset.quickVal;
+          amtInput.focus();
+        }
       });
-      saveState();
-      renderAll();
-      showToast('Tüm mahsup transferleri ödendi olarak işaretlendi.');
     });
 
-    document.getElementById('resetTransfersPaidBtn').addEventListener('click', () => {
-      const evt = getActiveEvent();
-      evt.transferPaidMap = {};
-      saveState();
-      renderAll();
-      showToast('Transfer ödeme işaretleri sıfırlandı.');
-    });
-
-    // Mark All Paid / Unpaid (Simple Mode)
-    document.getElementById('markAllPaidBtn').addEventListener('click', () => {
-      const evt = getActiveEvent();
-      evt.paidMap = evt.paidMap || {};
-      (evt.activeFamilyIds || []).forEach((id) => {
-        evt.paidMap[id] = true;
+    const ovSettlementListEl = document.getElementById('overviewSettlementList');
+    if (ovSettlementListEl) {
+      ovSettlementListEl.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-open-pay-from]');
+        if (!btn) return;
+        openPaymentEntryModal({
+          isManual: false,
+          fromId: btn.dataset.openPayFrom,
+          toId: btn.dataset.openPayTo,
+          maxAmount: parseFloat(btn.dataset.openPayMax) || 0
+        });
       });
-      saveState();
-      renderAll();
-      showToast('Tüm aileler ödendi olarak işaretlendi.');
-    });
+    }
 
-    document.getElementById('markAllUnpaidBtn').addEventListener('click', () => {
-      const evt = getActiveEvent();
-      evt.paidMap = {};
-      saveState();
-      renderAll();
-      showToast('Ödeme işaretleri sıfırlandı.');
-    });
+    const openAllPaymentsBtn = document.getElementById('openAllPaymentsBtn');
+    if (openAllPaymentsBtn) {
+      openAllPaymentsBtn.addEventListener('click', () => {
+        const summary = calculateAllEventsSummary(state.events, state.families, state.settlementPayments);
+        renderAllPaymentsModal(summary);
+        openModal('allPaymentsModal');
+      });
+    }
+
+    const openManualPaymentBtn = document.getElementById('openManualPaymentBtn');
+    if (openManualPaymentBtn) {
+      openManualPaymentBtn.addEventListener('click', () => openPaymentEntryModal({ isManual: true }));
+    }
+
+    const paymentEntryForm = document.getElementById('paymentEntryForm');
+    if (paymentEntryForm) {
+      paymentEntryForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!pendingPaymentDraft) return;
+
+        const amtInput = document.getElementById('paymentAmountInput');
+        const noteInput = document.getElementById('paymentNoteInput');
+        const errBox = document.getElementById('paymentEntryError');
+        const submitBtn = document.getElementById('paymentEntrySubmitBtn');
+
+        errBox.classList.add('hidden');
+        const rawAmt = parseFloat(String(amtInput.value).replace(',', '.'));
+        if (!Number.isFinite(rawAmt) || rawAmt <= 0) {
+          errBox.textContent = 'Lütfen 0\'dan büyük geçerli bir tutar girin.';
+          errBox.classList.remove('hidden');
+          amtInput.focus();
+          return;
+        }
+        const amount = roundMoney(rawAmt, false);
+
+        let fromId = pendingPaymentDraft.fromId;
+        let toId = pendingPaymentDraft.toId;
+        if (pendingPaymentDraft.isManual) {
+          fromId = document.getElementById('payFromSelect').value;
+          toId = document.getElementById('payToSelect').value;
+        }
+
+        if (!fromId || !toId || fromId === toId) {
+          errBox.textContent = 'Ödeyen ve alacaklı aile farklı olmalıdır.';
+          errBox.classList.remove('hidden');
+          return;
+        }
+
+        if (
+          !pendingPaymentDraft.isManual &&
+          pendingPaymentDraft.maxAmount > 0 &&
+          amount > pendingPaymentDraft.maxAmount + 0.01
+        ) {
+          if (
+            !confirm(
+              `Girilen tutar (${formatTRY(amount, false)}) kalan borçtan (${formatTRY(
+                pendingPaymentDraft.maxAmount,
+                pendingPaymentDraft.whole
+              )}) fazla. Yine de kaydedilsin mi?`
+            )
+          ) {
+            return;
+          }
+        }
+
+        const note = noteInput.value.trim();
+        const entry = {
+          id: uid('sp'),
+          fromId,
+          toId,
+          amount,
+          date: todayISO(),
+          note,
+          createdAt: Date.now()
+        };
+
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Kaydediliyor...';
+
+        try {
+          if (isCloudMode && !isPreviewReadonly) {
+            if (isAdminAuthenticated && cloudSyncState === 'dirty') {
+              await saveCloudNow(false);
+            }
+            const headers = { 'Content-Type': 'application/json' };
+            if (isAdminAuthenticated && adminPin) {
+              headers['X-Admin-Pin'] = adminPin;
+            }
+            const res = await fetch('/api/kumbara/settlement', {
+              method: 'POST',
+              headers,
+              body: JSON.stringify(entry)
+            });
+            const json = await res.json().catch(() => ({}));
+            if (!res.ok || !json.ok) {
+              errBox.textContent = json.error || 'Ödeme kaydedilemedi.';
+              errBox.classList.remove('hidden');
+              return;
+            }
+            if (json.data) {
+              state = normalizeState(json.data);
+            } else {
+              state.settlementPayments = state.settlementPayments || [];
+              state.settlementPayments.unshift(entry);
+            }
+            try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+            cloudUpdatedAt = json.updatedAt || new Date().toISOString();
+            cloudSyncState = 'saved';
+          } else {
+            state.settlementPayments = state.settlementPayments || [];
+            state.settlementPayments.unshift(entry);
+            if (!isPreviewReadonly) saveState();
+          }
+
+          lastFlashKey = `ov:${fromId}->${toId}`;
+          closeModal('paymentEntryModal');
+          renderAll();
+          spawnGhostBurst(window.innerWidth / 2, window.innerHeight * 0.35, 5);
+          showToast(`✅ ${formatTRY(amount, false)} ödeme kaydedildi ve borçtan düşüldü!`, 3400);
+        } catch (_) {
+          errBox.textContent = 'Bağlantı hatası: ödeme kaydedilemedi.';
+          errBox.classList.remove('hidden');
+        } finally {
+          submitBtn.disabled = false;
+          submitBtn.textContent = '✅ Ödemeyi Kaydet';
+        }
+      });
+    }
+
+    const ovHistoryListEl = document.getElementById('overviewPaymentsHistoryList');
+    if (ovHistoryListEl) {
+      ovHistoryListEl.addEventListener('click', async (e) => {
+        const delBtn = e.target.closest('[data-delete-settlement-pay]');
+        if (!delBtn || !canEnterOverviewPayments()) return;
+        const payId = delBtn.dataset.deleteSettlementPay;
+        const item = (state.settlementPayments || []).find((p) => p.id === payId);
+        if (!item) return;
+
+        const fromFam = findFamilyById(item.fromId);
+        const toFam = item.toId === '__kumbara__' ? { name: 'Kumbara' } : findFamilyById(item.toId);
+        if (
+          !confirm(
+            `${fromFam?.name || 'Aile'} ➔ ${toFam?.name || 'Aile'} (${formatTRY(
+              item.amount,
+              false
+            )}) ödemesi geri alınsın mı?`
+          )
+        ) {
+          return;
+        }
+
+        if (isCloudMode && !isPreviewReadonly) {
+          try {
+            if (isAdminAuthenticated && cloudSyncState === 'dirty') {
+              await saveCloudNow(false);
+            }
+            const headers = { 'Content-Type': 'application/json' };
+            if (isAdminAuthenticated && adminPin) {
+              headers['X-Admin-Pin'] = adminPin;
+            }
+            const res = await fetch('/api/kumbara/settlement', {
+              method: 'DELETE',
+              headers,
+              body: JSON.stringify({ paymentId: payId })
+            });
+            const json = await res.json().catch(() => ({}));
+            if (!res.ok || !json.ok) {
+              showToast(json.error || 'Ödeme geri alınamadı.', 3400);
+              return;
+            }
+            if (json.data) {
+              state = normalizeState(json.data);
+            } else {
+              state.settlementPayments = (state.settlementPayments || []).filter((p) => p.id !== payId);
+            }
+            try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+            cloudUpdatedAt = json.updatedAt || new Date().toISOString();
+            cloudSyncState = 'saved';
+            renderAll();
+            showToast('↩️ Ödeme geri alındı, kalan borç güncellendi.');
+          } catch (_) {
+            showToast('Bağlantı hatası: ödeme geri alınamadı.', 3400);
+          }
+          return;
+        }
+
+        state.settlementPayments = (state.settlementPayments || []).filter((p) => p.id !== payId);
+        if (!isPreviewReadonly) saveState();
+        renderAll();
+        showToast('↩️ Ödeme geri alındı, kalan borç güncellendi.');
+      });
+    }
 
     // Family Pool Modal Controls
     document.getElementById('openFamiliesBtn').addEventListener('click', () => {
@@ -3611,7 +3970,7 @@
     if (previewOverviewCardBtn) {
       previewOverviewCardBtn.addEventListener('click', () => {
         currentCardModalMode = 'overview';
-        const summary = calculateAllEventsSummary(state.events, state.families);
+        const summary = calculateAllEventsSummary(state.events, state.families, state.settlementPayments);
         renderOverviewCardCanvas(summary);
         openModal('cardModal');
       });
@@ -3747,8 +4106,7 @@
           if (!parsed || !Array.isArray(parsed.families) || !Array.isArray(parsed.events) || parsed.events.length === 0) {
             throw new Error('Geçersiz yedek formatı');
           }
-          parsed.events.forEach(normalizeEvent);
-          state = parsed;
+          state = normalizeState(parsed);
           if (!state.events.some((ev) => ev.id === state.activeEventId)) {
             state.activeEventId = state.events[0].id;
           }
@@ -3771,7 +4129,7 @@
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        ['familiesModal', 'cardModal', 'backupModal', 'adminLoginModal'].forEach(closeModal);
+        ['familiesModal', 'cardModal', 'backupModal', 'adminLoginModal', 'paymentEntryModal', 'allPaymentsModal'].forEach(closeModal);
       }
     });
   }
