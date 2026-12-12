@@ -49,6 +49,9 @@
 
   const PIN_STORAGE_KEY = 'oculer_kumbara_admin_pin_v1';
   const GHOSTS_STORAGE_KEY = 'oculer_kumbara_ghosts_v1';
+  const MY_FAMILY_STORAGE_KEY = 'oculer_kumbara_my_family_v1';
+  const TR_MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+  const TR_MONTHS_SHORT = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
 
   // Runtime state
   let state = null;
@@ -56,6 +59,11 @@
   let currentCardModalMode = 'event'; // 'overview' | 'event'
   let pendingPaymentDraft = null;
   let lastOverviewComplete = null;
+  let myFamilyId = '';
+  let archiveStatusFilter = 'all'; // 'all' | 'active' | 'archived'
+  let archiveYearFilter = 'all'; // 'all' | 'YYYY'
+  let lastAutoRefreshAt = 0;
+  let isAutoRefreshing = false;
   let isSharedLinkMode = false;
   let isPreviewReadonly = false;
   let isCloudMode = false;
@@ -94,6 +102,111 @@
     const parts = iso.split('-');
     if (parts.length !== 3) return iso;
     return `${parts[2]}.${parts[1]}.${parts[0]}`;
+  }
+
+  function parseBirthdayInput(raw) {
+    const cleaned = String(raw || '').trim();
+    if (!cleaned) return '';
+    const m = cleaned.match(/^(\d{1,2})[./-](\d{1,2})$/);
+    if (!m) return null;
+    const day = parseInt(m[1], 10);
+    const month = parseInt(m[2], 10);
+    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+    const maxDays = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
+    if (day > maxDays) return null;
+    return `${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  }
+
+  function formatBirthdayInput(mmdd) {
+    if (!mmdd) return '';
+    const parts = String(mmdd).split('-');
+    if (parts.length !== 2) return '';
+    return `${parts[1]}.${parts[0]}`;
+  }
+
+  function formatBirthdayLabel(mmdd, short = false) {
+    if (!mmdd) return '';
+    const parts = String(mmdd).split('-');
+    if (parts.length !== 2) return '';
+    const mIdx = parseInt(parts[0], 10) - 1;
+    const day = parseInt(parts[1], 10);
+    if (mIdx < 0 || mIdx > 11 || isNaN(day)) return '';
+    return `${day} ${(short ? TR_MONTHS_SHORT : TR_MONTHS)[mIdx]}`;
+  }
+
+  function getUpcomingBirthdays(families) {
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const results = [];
+    (families || []).forEach((fam) => {
+      (fam.members || []).forEach((member) => {
+        if (!member.birthday) return;
+        const parts = String(member.birthday).split('-');
+        if (parts.length !== 2) return;
+        const month = parseInt(parts[0], 10);
+        const day = parseInt(parts[1], 10);
+        if (isNaN(month) || isNaN(day) || month < 1 || month > 12 || day < 1 || day > 31) return;
+
+        let targetYear = todayStart.getFullYear();
+        let targetDay = day;
+        const isLeap = (y) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+        if (month === 2 && day === 29 && !isLeap(targetYear)) targetDay = 28;
+        let nextDate = new Date(targetYear, month - 1, targetDay);
+        if (nextDate < todayStart) {
+          targetYear += 1;
+          targetDay = month === 2 && day === 29 && !isLeap(targetYear) ? 28 : day;
+          nextDate = new Date(targetYear, month - 1, targetDay);
+        }
+        const daysUntil = Math.round((nextDate.getTime() - todayStart.getTime()) / 86400000);
+        const nextIso = `${nextDate.getFullYear()}-${String(nextDate.getMonth() + 1).padStart(2, '0')}-${String(nextDate.getDate()).padStart(2, '0')}`;
+        results.push({
+          member,
+          family: fam,
+          mmdd: member.birthday,
+          daysUntil,
+          nextIso,
+          label: formatBirthdayLabel(member.birthday, false)
+        });
+      });
+    });
+    results.sort((a, b) => a.daysUntil - b.daysUntil || a.member.name.localeCompare(b.member.name, 'tr'));
+    return results;
+  }
+
+  function getEventYear(evt) {
+    if (!evt || !evt.date) return '';
+    const m = String(evt.date).match(/^(\d{4})/);
+    return m ? m[1] : '';
+  }
+
+  function getEventGiftSummary(evt, calc) {
+    if (!evt) return '';
+    if (calc && calc.isDetailed && calc.expenseSummaries && calc.expenseSummaries.length > 0) {
+      const titles = calc.expenseSummaries
+        .map((x) => String(x.title || '').trim())
+        .filter(Boolean);
+      if (titles.length > 0) {
+        return titles.slice(0, 3).join(' + ') + (titles.length > 3 ? ` (+${titles.length - 3})` : '');
+      }
+    }
+    return String(evt.giftName || '').trim();
+  }
+
+  function initMyFamilyPreference() {
+    try {
+      myFamilyId = localStorage.getItem(MY_FAMILY_STORAGE_KEY) || '';
+    } catch (_) {
+      myFamilyId = '';
+    }
+  }
+
+  function setMyFamilyPreference(famId) {
+    myFamilyId = famId || '';
+    try {
+      if (myFamilyId) localStorage.setItem(MY_FAMILY_STORAGE_KEY, myFamilyId);
+      else localStorage.removeItem(MY_FAMILY_STORAGE_KEY);
+    } catch (_) {}
+    renderAll();
   }
 
   function formatTRY(amount, whole) {
@@ -530,6 +643,7 @@
     if (!Array.isArray(evt.expenses)) evt.expenses = [];
     if (!evt.paidMap || typeof evt.paidMap !== 'object') evt.paidMap = {};
     if (!evt.transferPaidMap || typeof evt.transferPaidMap !== 'object') evt.transferPaidMap = {};
+    evt.archived = Boolean(evt.archived);
     return evt;
   }
 
@@ -811,8 +925,10 @@
     }
   }
 
-  async function refreshFromCloud(showFeedback = false) {
+  async function refreshFromCloud(showFeedback = false, opts = {}) {
     if (window.location.protocol === 'file:' || isSharedLinkMode) return false;
+    const isSilentAuto = Boolean(opts && opts.silentAuto);
+    if (isSilentAuto && (cloudSyncState === 'dirty' || cloudSyncState === 'saving')) return false;
     try {
       const res = await fetch('/api/kumbara', { cache: 'no-store' });
       const ct = res.headers.get('content-type') || '';
@@ -820,8 +936,13 @@
       const json = await res.json();
       if (!json || !json.ok) return false;
 
+      const prevUpdatedAt = cloudUpdatedAt;
       isCloudMode = true;
       if (json.initialized && json.data && Array.isArray(json.data.events) && json.data.events.length > 0) {
+        const nextUpdatedAt = json.data.updatedAt || null;
+        if (isSilentAuto && prevUpdatedAt && nextUpdatedAt && nextUpdatedAt === prevUpdatedAt) {
+          return true;
+        }
         const keepActiveId = state?.activeEventId;
         state = normalizeState(json.data);
         if (keepActiveId && state.events.some((e) => e.id === keepActiveId)) {
@@ -829,7 +950,7 @@
         } else if (!state.events.some((e) => e.id === state.activeEventId)) {
           state.activeEventId = state.events[0].id;
         }
-        cloudUpdatedAt = json.data.updatedAt || null;
+        cloudUpdatedAt = nextUpdatedAt;
         cloudSyncState = 'saved';
       } else {
         cloudSyncState = 'dirty';
@@ -851,10 +972,27 @@
       renderAll();
       if (showFeedback) {
         showToast('Güncel veriler buluttan yenilendi.');
+      } else if (isSilentAuto && prevUpdatedAt && cloudUpdatedAt && cloudUpdatedAt !== prevUpdatedAt) {
+        showToast('🔄 Güncel veriler otomatik yenilendi.', 2200);
       }
       return true;
     } catch (_) {
       return false;
+    }
+  }
+
+  async function maybeAutoRefreshCloud() {
+    if (!isCloudMode || isSharedLinkMode || isPreviewReadonly || isAutoRefreshing) return;
+    if (cloudSyncState === 'dirty' || cloudSyncState === 'saving') return;
+    if (document.querySelector('.modal:not(.hidden)')) return;
+    const now = Date.now();
+    if (now - lastAutoRefreshAt < 15000) return;
+    lastAutoRefreshAt = now;
+    isAutoRefreshing = true;
+    try {
+      await refreshFromCloud(false, { silentAuto: true });
+    } finally {
+      isAutoRefreshing = false;
     }
   }
 
@@ -1441,6 +1579,191 @@
     }
   }
 
+  function syncMyFamilySelect() {
+    const sel = document.getElementById('myFamilySelect');
+    if (!sel) return;
+    if (myFamilyId && !state.families.some((f) => f.id === myFamilyId)) {
+      myFamilyId = '';
+      try { localStorage.removeItem(MY_FAMILY_STORAGE_KEY); } catch (_) {}
+    }
+    const opts = ['<option value="">Benim Ailem (Seç)</option>'];
+    state.families.forEach((f) => {
+      opts.push(`<option value="${escapeHtml(f.id)}">${escapeHtml(f.name)}</option>`);
+    });
+    sel.innerHTML = opts.join('');
+    sel.value = myFamilyId || '';
+  }
+
+  function renderMyFamilyBanner(summary, allowPay) {
+    const banner = document.getElementById('myFamilyBanner');
+    if (!banner) return;
+    syncMyFamilySelect();
+    banner.classList.remove('has-debt', 'is-creditor', 'is-settled');
+
+    if (!myFamilyId) {
+      const pills = state.families
+        .map(
+          (f) => `
+          <button class="my-family-pick-pill" type="button" data-pick-my-family="${escapeHtml(f.id)}">
+            <span class="party-dot" style="background:${escapeHtml(f.color || '#D96B4A')};width:7px;height:7px;border-radius:50%;display:inline-block;"></span>
+            <span>${escapeHtml(f.name)}</span>
+          </button>`
+        )
+        .join('');
+      banner.innerHTML = `
+        <div class="my-family-prompt">
+          <span class="my-family-prompt-label">👤 Hangi ailesiniz? Seçin, durumunuzu anında görün:</span>
+          <div class="my-family-pills">${pills}</div>
+        </div>
+      `;
+      return;
+    }
+
+    const fam = findFamilyById(myFamilyId);
+    if (!fam) return;
+
+    const myDebts = summary.transfers.filter((t) => t.fromId === fam.id);
+    const myCredits = summary.transfers.filter((t) => t.toId === fam.id);
+    const totalDebt = myDebts.reduce((s, t) => s + t.amount, 0);
+    const totalCredit = myCredits.reduce((s, t) => s + t.amount, 0);
+
+    let titleHtml = '';
+    let subHtml = '';
+    let payQuickBtn = '';
+
+    if (totalDebt > 0.004) {
+      banner.classList.add('has-debt');
+      titleHtml = `👋 ${escapeHtml(fam.name)} — Toplam <span class="tone-rose num">${formatTRYHtml(totalDebt, summary.whole)}</span> borcunuz görünüyor`;
+      subHtml = myDebts
+        .map((t) => `${escapeHtml(t.toName)} (${formatTRY(t.amount, summary.whole)})`)
+        .join(' · ');
+      if (allowPay && myDebts[0]) {
+        const first = myDebts[0];
+        payQuickBtn = `<button class="pay-enter-btn" type="button" data-my-quick-pay-from="${escapeHtml(first.fromId)}" data-my-quick-pay-to="${escapeHtml(first.toId)}" data-my-quick-pay-max="${escapeHtml(first.amount)}"><span>💳</span><span>Ödeme Gir</span></button>`;
+      }
+    } else if (totalCredit > 0.004) {
+      banner.classList.add('is-creditor');
+      titleHtml = `💚 ${escapeHtml(fam.name)} — Toplam <span class="tone-green num">${formatTRYHtml(totalCredit, summary.whole)}</span> alacağınız bekliyor`;
+      subHtml = myCredits
+        .map((t) => `${escapeHtml(t.fromName)} (${formatTRY(t.amount, summary.whole)})`)
+        .join(' · ');
+    } else {
+      banner.classList.add('is-settled');
+      titleHtml = `🎉 ${escapeHtml(fam.name)} — Güncel borcunuz yok, her şey tamam!`;
+      subHtml = 'Tüm hesaplarınız şu an için denk görünüyor.';
+    }
+
+    banner.innerHTML = `
+      <div class="my-family-status-left">
+        <span class="party-dot" style="background:${escapeHtml(fam.color || '#D96B4A')};width:10px;height:10px;border-radius:50%;flex-shrink:0;"></span>
+        <div class="my-family-status-text">
+          <div class="my-family-status-title">${titleHtml}</div>
+          <div class="my-family-status-sub">${subHtml}</div>
+        </div>
+      </div>
+      <div class="my-family-status-actions">
+        ${payQuickBtn}
+        <button class="btn btn-xs btn-ghost" type="button" data-clear-my-family="1" title="Farklı aile seç">Değiştir</button>
+      </div>
+    `;
+  }
+
+  function renderUpcomingBirthdays() {
+    const card = document.getElementById('upcomingBirthdaysCard');
+    const listEl = document.getElementById('upcomingBirthdaysList');
+    const subEl = document.getElementById('upcomingBirthdaysSub');
+    if (!card || !listEl) return;
+
+    const upcoming = getUpcomingBirthdays(state.families);
+    const ro = isReadonly();
+
+    if (upcoming.length === 0) {
+      if (ro) {
+        card.classList.add('hidden');
+        return;
+      }
+      card.classList.remove('hidden');
+      if (subEl) subEl.textContent = 'Henüz kimseye doğum günü tarihi girilmedi';
+      listEl.innerHTML = `
+        <div class="upcoming-empty-cta" style="grid-column: 1 / -1;">
+          <span>🎂 Aile &amp; Katsayı Havuzu'ndan kişilere doğum günü (GG.AA) ekleyerek burada otomatik geri sayım görebilirsiniz.</span>
+          <button class="btn btn-xs btn-outline" type="button" data-open-family-dates="1">📅 Tarih Ekle</button>
+        </div>
+      `;
+      return;
+    }
+
+    card.classList.remove('hidden');
+    const nextItems = upcoming.slice(0, 4);
+    const first = nextItems[0];
+    if (subEl) {
+      subEl.textContent =
+        first.daysUntil === 0
+          ? `🎉 Bugün ${first.member.name} için doğum günü!`
+          : first.daysUntil === 1
+          ? `⏰ Yarın ${first.member.name} için doğum günü!`
+          : `En yakın: ${first.member.name} (${first.label} · ${first.daysUntil} gün kaldı)`;
+    }
+
+    listEl.innerHTML = nextItems
+      .map((item) => {
+        const isToday = item.daysUntil === 0;
+        const isSoon = item.daysUntil <= 14;
+        const badgeTxt = isToday
+          ? '🎉 Bugün!'
+          : item.daysUntil === 1
+          ? '⏰ Yarın!'
+          : `${item.daysUntil} gün kaldı`;
+        const openEventBtn = !ro
+          ? `<button class="btn btn-xs btn-outline" type="button" data-create-bday-member="${escapeHtml(item.member.id)}" data-create-bday-iso="${escapeHtml(item.nextIso)}" title="${escapeHtml(item.member.name)} için yeni kumbara aç">+ Kumbara Aç</button>`
+          : '';
+        return `
+          <div class="upcoming-item ${isToday ? 'is-today' : ''}">
+            <div class="upcoming-left">
+              <div class="upcoming-name">
+                <span class="party-dot" style="background:${escapeHtml(item.family.color || '#D96B4A')};width:8px;height:8px;border-radius:50%;flex-shrink:0;"></span>
+                <span>${escapeHtml(item.member.name)}</span>
+              </div>
+              <div class="upcoming-meta">${escapeHtml(item.family.name)} · 🎂 ${escapeHtml(item.label)}</div>
+            </div>
+            <div class="upcoming-right">
+              <span class="countdown-pill ${isSoon ? 'is-soon' : ''}">${badgeTxt}</span>
+              ${openEventBtn}
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  function syncYearFilterSelects() {
+    const years = Array.from(
+      new Set(state.events.map(getEventYear).filter(Boolean))
+    ).sort((a, b) => b.localeCompare(a));
+
+    if (archiveYearFilter !== 'all' && !years.includes(archiveYearFilter)) {
+      archiveYearFilter = 'all';
+    }
+
+    const selects = [
+      document.getElementById('overviewYearFilter'),
+      document.getElementById('sidebarYearFilter')
+    ];
+
+    selects.forEach((sel) => {
+      if (!sel) return;
+      if (years.length <= 1) {
+        sel.classList.add('hidden');
+        return;
+      }
+      sel.classList.remove('hidden');
+      sel.innerHTML =
+        `<option value="all">Tüm Yıllar</option>` +
+        years.map((y) => `<option value="${escapeHtml(y)}">${escapeHtml(y)}</option>`).join('');
+      sel.value = archiveYearFilter;
+    });
+  }
+
   function renderOverview(summary) {
     const statusPill = document.getElementById('overviewStatusPill');
     if (statusPill) {
@@ -1465,6 +1788,7 @@
 
     // Net Settlement List (Kim Kime Ne Kadar Borçlu? + Kısmi / Tam Ödeme Girişi)
     const allowPay = canEnterOverviewPayments();
+    renderMyFamilyBanner(summary, allowPay);
     const settlementList = document.getElementById('overviewSettlementList');
     const settlementSub = document.getElementById('overviewSettlementSub');
     if (settlementSub) {
@@ -1495,18 +1819,21 @@
               ? `<button class="pay-enter-btn" type="button" data-open-pay-from="${escapeHtml(t.fromId)}" data-open-pay-to="${escapeHtml(t.toId)}" data-open-pay-max="${escapeHtml(t.amount)}"><span>💳</span><span>Ödeme Gir</span></button>`
               : '';
             const flashClass = lastFlashKey === `ov:${t.key}` ? 'just-paid' : '';
+            const isMine = Boolean(myFamilyId && (t.fromId === myFamilyId || t.toId === myFamilyId));
+            const fromTag = myFamilyId && t.fromId === myFamilyId ? `<span class="my-family-tag">Sen</span>` : '';
+            const toTag = myFamilyId && t.toId === myFamilyId ? `<span class="my-family-tag">Sen</span>` : '';
             return `
-              <div class="transfer-row ${flashClass}">
+              <div class="transfer-row ${flashClass} ${isMine ? 'is-my-family' : ''}">
                 <div class="transfer-flow-wrap">
                   <div class="transfer-flow">
                     <span class="transfer-party">
                       <span class="party-dot" style="background:${escapeHtml(t.fromColor)}"></span>
-                      ${escapeHtml(t.fromName)}
+                      ${escapeHtml(t.fromName)}${fromTag}
                     </span>
                     <span class="transfer-arrow">${SVG_ICONS.arrowRight}</span>
                     <span class="transfer-party">
                       <span class="party-dot" style="background:${escapeHtml(t.toColor)}"></span>
-                      ${escapeHtml(t.toName)}
+                      ${escapeHtml(t.toName)}${toTag}
                     </span>
                   </div>
                   ${srcLabel || partialBadge ? `<div class="transfer-sub-meta">${srcLabel ? `<span>🎂 ${escapeHtml(srcLabel)}</span>` : ''}${partialBadge}</div>` : ''}
@@ -1570,31 +1897,65 @@
     lastOverviewComplete = summary.isAllComplete;
     lastFlashKey = null;
 
-    // Clickable Events Grid
+    // Upcoming Birthdays Countdown Card
+    renderUpcomingBirthdays();
+
+    // Sync Year & Archive Status Filters
+    syncYearFilterSelects();
+    const hasAnyArchived = summary.eventItems.some(({ evt }) => Boolean(evt.archived));
+    const filterBar = document.getElementById('overviewArchiveFilters');
+    const statusSeg = filterBar ? filterBar.querySelector('.archive-status-seg') : null;
+    if (statusSeg) {
+      statusSeg.classList.toggle('hidden', !hasAnyArchived);
+      if (!hasAnyArchived && archiveStatusFilter !== 'all') {
+        archiveStatusFilter = 'all';
+      }
+      statusSeg.querySelectorAll('[data-archive-status]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.archiveStatus === archiveStatusFilter);
+      });
+    }
+
+    // Clickable Events Grid (filtered by year & archived status, with Gift Note!)
     const evList = document.getElementById('overviewEventsList');
     if (evList) {
-      evList.innerHTML = summary.eventItems
-        .map(({ evt, calc }) => {
-          const badgeTxt = calc.hasSettlement
-            ? `${calc.transfers.length} transfer`
-            : `${calc.rows.length} aile`;
-          return `
-            <button class="overview-event-card" type="button" data-open-event="${escapeHtml(evt.id)}">
-              <div class="ov-ev-top">
-                <div>
-                  <div class="ov-ev-title">${escapeHtml(evt.title || 'İsimsiz Doğum Günü')}</div>
-                  <div class="ov-ev-date num">${escapeHtml(formatDateTR(evt.date))}</div>
+      const filteredItems = summary.eventItems.filter(({ evt }) => {
+        if (archiveYearFilter !== 'all' && getEventYear(evt) !== archiveYearFilter) return false;
+        if (archiveStatusFilter === 'active' && evt.archived) return false;
+        if (archiveStatusFilter === 'archived' && !evt.archived) return false;
+        return true;
+      });
+
+      if (filteredItems.length === 0) {
+        evList.innerHTML = `<div class="empty-box" style="grid-column:1/-1;">Seçili filtreye uygun doğum günü bulunamadı.</div>`;
+      } else {
+        evList.innerHTML = filteredItems
+          .map(({ evt, calc }) => {
+            const badgeTxt = evt.archived
+              ? 'Tamamlandı'
+              : calc.hasSettlement
+              ? `${calc.transfers.length} transfer`
+              : `${calc.rows.length} aile`;
+            const badgeCls = evt.archived ? 'mini-status done' : 'mini-status pending';
+            const giftTxt = getEventGiftSummary(evt, calc);
+            return `
+              <button class="overview-event-card ${evt.archived ? 'is-archived' : ''}" type="button" data-open-event="${escapeHtml(evt.id)}">
+                <div class="ov-ev-top">
+                  <div style="min-width:0;">
+                    <div class="ov-ev-title">${escapeHtml(evt.title || 'İsimsiz Doğum Günü')}</div>
+                    <div class="ov-ev-date num">${escapeHtml(formatDateTR(evt.date))}</div>
+                  </div>
+                  <span class="${badgeCls}">${escapeHtml(badgeTxt)}</span>
                 </div>
-                <span class="mini-status pending">${escapeHtml(badgeTxt)}</span>
-              </div>
-              <div class="ov-ev-bottom">
-                <span class="ov-ev-amount num">${formatTRYHtml(calc.giftAmount, calc.whole)}</span>
-                <span class="ov-ev-link">Detay ${SVG_ICONS.chevronRight}</span>
-              </div>
-            </button>
-          `;
-        })
-        .join('');
+                ${giftTxt ? `<div class="ov-ev-gift">🎁 ${escapeHtml(giftTxt)}</div>` : ''}
+                <div class="ov-ev-bottom">
+                  <span class="ov-ev-amount num">${formatTRYHtml(calc.giftAmount, calc.whole)}</span>
+                  <span class="ov-ev-link">Detay ${SVG_ICONS.chevronRight}</span>
+                </div>
+              </button>
+            `;
+          })
+          .join('');
+      }
     }
   }
 
@@ -1602,6 +1963,67 @@
     const subEl = document.getElementById('allPaymentsModalSub');
     if (subEl) {
       subEl.textContent = `${summary.eventCount} doğum günü · Toplam harcama ${formatTRY(summary.grandTotalSpent, summary.whole)} · Ödenen ${formatTRY(summary.grandPaidTotal, summary.whole)} · Kalan ${formatTRY(summary.netRemainingTotal, summary.whole)}`;
+    }
+
+    // 0. Fun Group Stats & Awards Strip
+    const awardsEl = document.getElementById('groupAwardsGrid');
+    if (awardsEl) {
+      const awards = [];
+      awards.push({
+        title: '🎂 Toplam Kutlama',
+        winner: `${summary.eventCount} Doğum Günü`,
+        detail: `Toplam ${formatTRY(summary.grandTotalSpent, summary.whole)}`
+      });
+
+      const topSponsor = [...summary.familyRows]
+        .filter((r) => r.rawOutOfPocket > 0.004)
+        .sort((a, b) => b.rawOutOfPocket - a.rawOutOfPocket)[0];
+      if (topSponsor) {
+        awards.push({
+          title: '👑 Kumbara Sponsoru',
+          winner: topSponsor.family.name,
+          detail: `${formatTRY(topSponsor.rawOutOfPocket, summary.whole)} peşin harcama`
+        });
+      }
+
+      const payCountByFam = {};
+      (summary.paymentHistory || []).forEach((p) => {
+        payCountByFam[p.fromId] = (payCountByFam[p.fromId] || 0) + 1;
+      });
+      const topPayer = [...summary.familyRows]
+        .filter((r) => r.sentPayments > 0.004)
+        .sort((a, b) => b.sentPayments - a.sentPayments)[0];
+      if (topPayer) {
+        const cnt = payCountByFam[topPayer.family.id] || 0;
+        awards.push({
+          title: '⚡ Ödeme Yıldızı',
+          winner: topPayer.family.name,
+          detail: `${formatTRY(topPayer.sentPayments, summary.whole)}${cnt ? ` (${cnt} ödeme)` : ''}`
+        });
+      }
+
+      const biggestEvent = [...summary.eventItems]
+        .filter(({ calc }) => calc.giftAmount > 0.004)
+        .sort((a, b) => b.calc.giftAmount - a.calc.giftAmount)[0];
+      if (biggestEvent) {
+        awards.push({
+          title: '🎉 En Büyük Kutlama',
+          winner: biggestEvent.evt.title || 'Doğum Günü',
+          detail: formatTRY(biggestEvent.calc.giftAmount, biggestEvent.calc.whole)
+        });
+      }
+
+      awardsEl.innerHTML = awards
+        .map(
+          (a) => `
+          <div class="award-card">
+            <span class="award-icon-title">${escapeHtml(a.title)}</span>
+            <strong class="award-winner">${escapeHtml(a.winner)}</strong>
+            <span class="award-detail num">${escapeHtml(a.detail)}</span>
+          </div>
+        `
+        )
+        .join('');
     }
 
     // 1. Complete Family Ledger from the beginning
@@ -1694,7 +2116,31 @@
       }
     }
 
-    // 3. Out-of-Pocket Expenses Breakdown Across All Birthdays
+    // 3. Past Gifts Archive (Never buy the same gift twice!)
+    const giftArchiveEl = document.getElementById('giftArchiveList');
+    if (giftArchiveEl) {
+      if (!summary.eventItems || summary.eventItems.length === 0) {
+        giftArchiveEl.innerHTML = `<div class="empty-box">Henüz doğum günü kaydı bulunmuyor.</div>`;
+      } else {
+        giftArchiveEl.innerHTML = summary.eventItems
+          .map(({ evt, calc }) => {
+            const giftTxt = getEventGiftSummary(evt, calc) || 'Hediye açıklaması girilmemiş';
+            const dateStr = formatDateTR(evt.date);
+            return `
+              <div class="ledger-expense-row">
+                <div>
+                  <div class="ledger-expense-title">🎂 ${escapeHtml(evt.title || 'Doğum Günü')}</div>
+                  <div class="ledger-expense-sub">🎁 ${escapeHtml(giftTxt)}${dateStr ? ` · ${escapeHtml(dateStr)}` : ''}</div>
+                </div>
+                <strong class="ledger-expense-amt num">${formatTRYHtml(calc.giftAmount, calc.whole)}</strong>
+              </div>
+            `;
+          })
+          .join('');
+      }
+    }
+
+    // 4. Out-of-Pocket Expenses Breakdown Across All Birthdays
     const expLedgerEl = document.getElementById('allPaymentsExpensesLedger');
     if (expLedgerEl) {
       if (!summary.outOfPocketLogs || summary.outOfPocketLogs.length === 0) {
@@ -1795,21 +2241,26 @@
       ovTotal.textContent = formatTRY(summary.grandTotalSpent, summary.whole);
     }
 
-    const sorted = [...state.events].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0));
+    const sorted = [...state.events]
+      .filter((evt) => archiveYearFilter === 'all' || getEventYear(evt) === archiveYearFilter)
+      .sort((a, b) => Number(Boolean(a.archived)) - Number(Boolean(b.archived)) || (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0));
 
     listEl.innerHTML = sorted
       .map((evt) => {
         const calc = calculateEvent(evt, state.families);
         const active = currentView === 'event' && evt.id === state.activeEventId ? 'active' : '';
-        const badgeTxt = calc.hasSettlement
+        const badgeTxt = evt.archived
+          ? 'Tamam'
+          : calc.hasSettlement
           ? `${calc.transfers.length} transfer`
           : `${calc.rows.length} aile`;
+        const badgeCls = evt.archived ? 'mini-status done' : 'mini-status pending';
 
         return `
           <button class="event-item ${active}" type="button" data-select-event="${escapeHtml(evt.id)}">
             <div class="event-item-top">
               <span class="event-item-title">${escapeHtml(evt.title || 'İsimsiz Doğum Günü')}</span>
-              <span class="mini-status pending">${escapeHtml(badgeTxt)}</span>
+              <span class="${badgeCls}">${escapeHtml(badgeTxt)}</span>
             </div>
             <div class="event-item-meta">
               <span>${escapeHtml(formatDateTR(evt.date))}</span>
@@ -1830,8 +2281,18 @@
 
     // Header & status
     const statusPill = document.getElementById('eventStatusPill');
-    statusPill.textContent = calc.hasSettlement ? 'Çoklu Harcama & Mahsup' : 'Doğum Günü';
-    statusPill.classList.remove('complete');
+    if (evt.archived) {
+      statusPill.textContent = '✅ Tamamlandı (Arşiv)';
+      statusPill.classList.add('complete');
+    } else {
+      statusPill.textContent = calc.hasSettlement ? 'Çoklu Harcama & Mahsup' : 'Doğum Günü';
+      statusPill.classList.remove('complete');
+    }
+
+    const archiveBtn = document.getElementById('archiveEventBtn');
+    if (archiveBtn) {
+      archiveBtn.textContent = evt.archived ? '📂 Aktif Yap' : '📦 Tamamlandı';
+    }
 
     document.getElementById('heroDateDisplay').textContent = formatDateTR(evt.date);
 
@@ -2285,7 +2746,12 @@
     list.innerHTML = sorted
       .map((fam) => {
         const totalW = fam.members.reduce((sum, m) => sum + (Number(m.weight) || 0), 0);
-        const membersText = fam.members.map((m) => `${m.name} (${formatWeight(m.weight)})`).join(' · ');
+        const membersText = fam.members
+          .map((m) => {
+            const bdayPart = m.birthday ? ` · 🎂 ${formatBirthdayLabel(m.birthday, true)}` : '';
+            return `${m.name} (${formatWeight(m.weight)}${bdayPart})`;
+          })
+          .join(' · ');
         const tag = fam.isCore
           ? `<span class="chip-tag">Ana Ekip</span>`
           : `<span class="chip-tag extra">Ekstra Aile</span>`;
@@ -2331,21 +2797,21 @@
       nameEl.value = fam.name;
       typeEl.value = fam.isCore ? 'core' : 'extra';
       colorEl.value = fam.color || '#6C63FF';
-      fam.members.forEach((m) => appendMemberEditorRow(m.name, m.weight, m.id));
+      fam.members.forEach((m) => appendMemberEditorRow(m.name, m.weight, m.id, m.birthday || ''));
     } else {
       titleEl.textContent = 'Yeni Ekstra Aile Ekle';
       nameEl.value = '';
       typeEl.value = 'extra';
       const palette = ['#7C5CFC', '#0EA5A4', '#D9468F', '#3B82F6', '#D97706', '#059669'];
       colorEl.value = palette[state.families.length % palette.length];
-      appendMemberEditorRow('', 1, '');
+      appendMemberEditorRow('', 1, '', '');
     }
 
     box.classList.remove('hidden');
     nameEl.focus();
   }
 
-  function appendMemberEditorRow(name = '', weight = 1, id = '') {
+  function appendMemberEditorRow(name = '', weight = 1, id = '', birthday = '') {
     const container = document.getElementById('memberRowsContainer');
     const row = document.createElement('div');
     row.className = 'member-edit-row';
@@ -2353,6 +2819,7 @@
     row.innerHTML = `
       <input type="text" class="member-name-input" placeholder="Kişi adı (örn: Ahmet)" value="${escapeHtml(name)}" />
       <input type="number" class="member-weight-input" step="0.05" min="0" placeholder="Katsayı" value="${escapeHtml(weight)}" />
+      <input type="text" class="member-bday-input num" maxlength="5" placeholder="GG.AA" title="Doğum günü (Opsiyonel, örn: 24.12)" value="${escapeHtml(formatBirthdayInput(birthday))}" />
       <button type="button" class="icon-btn remove-member-btn" title="Kişiyi çıkar">✕</button>
     `;
     row.querySelector('.remove-member-btn').addEventListener('click', () => {
@@ -2380,16 +2847,24 @@
     for (const r of rows) {
       const mName = r.querySelector('.member-name-input').value.trim();
       const mWeight = parseFloat(r.querySelector('.member-weight-input').value);
+      const bdayRaw = r.querySelector('.member-bday-input')?.value || '';
       if (!mName) continue;
       if (isNaN(mWeight) || mWeight < 0) {
         showToast(`${mName} için geçerli bir katsayı girin.`);
         return;
       }
-      members.push({
+      const parsedBday = parseBirthdayInput(bdayRaw);
+      if (parsedBday === null) {
+        showToast(`${mName} için doğum günü formatı GG.AA olmalıdır (örn: 24.12).`);
+        return;
+      }
+      const memberObj = {
         id: r.dataset.memberId || uid('m'),
         name: mName,
         weight: mWeight
-      });
+      };
+      if (parsedBday) memberObj.birthday = parsedBday;
+      members.push(memberObj);
     }
 
     if (members.length === 0) {
@@ -3248,9 +3723,18 @@
     }
 
     // New Event (with celebration confetti!)
-    function handleCreateNewEvent() {
+    function handleCreateNewEvent(preset = null) {
       const current = getActiveEvent();
       const evt = createDefaultEvent(state.families, current?.iban || '');
+      if (preset && preset.memberId) {
+        const found = findMemberById(preset.memberId);
+        if (found) {
+          evt.title = `${found.member.name} Doğum Günü`;
+          evt.celebrantType = 'group';
+          evt.celebrantMemberId = found.member.id;
+        }
+        if (preset.date) evt.date = preset.date;
+      }
       state.events.unshift(evt);
       state.activeEventId = evt.id;
       currentView = 'event';
@@ -3264,9 +3748,106 @@
     }
 
     const newEventBtn = document.getElementById('newEventBtn');
-    if (newEventBtn) newEventBtn.addEventListener('click', handleCreateNewEvent);
+    if (newEventBtn) newEventBtn.addEventListener('click', () => handleCreateNewEvent());
     const ovNewBtn = document.getElementById('overviewNewEventBtn');
-    if (ovNewBtn) ovNewBtn.addEventListener('click', handleCreateNewEvent);
+    if (ovNewBtn) ovNewBtn.addEventListener('click', () => handleCreateNewEvent());
+
+    // Archive / Unarchive Event Toggle
+    const archiveEventBtn = document.getElementById('archiveEventBtn');
+    if (archiveEventBtn) {
+      archiveEventBtn.addEventListener('click', () => {
+        const current = getActiveEvent();
+        if (!current) return;
+        current.archived = !current.archived;
+        saveState();
+        renderAll();
+        showToast(current.archived ? '📦 Doğum günü tamamlananlara taşındı.' : '📂 Doğum günü tekrar aktif yapıldı.');
+      });
+    }
+
+    // Personal "My Family" Selector (Sidebar + Overview Banner)
+    const myFamilySelect = document.getElementById('myFamilySelect');
+    if (myFamilySelect) {
+      myFamilySelect.addEventListener('change', (e) => {
+        setMyFamilyPreference(e.target.value);
+        const fam = findFamilyById(e.target.value);
+        showToast(fam ? `👤 "${fam.name}" seçildi — kendi durumunuz öne çıkarıldı.` : 'Kişisel aile seçimi temizlendi.');
+      });
+    }
+
+    const myFamilyBanner = document.getElementById('myFamilyBanner');
+    if (myFamilyBanner) {
+      myFamilyBanner.addEventListener('click', (e) => {
+        const pickBtn = e.target.closest('[data-pick-my-family]');
+        if (pickBtn) {
+          const fId = pickBtn.dataset.pickMyFamily;
+          setMyFamilyPreference(fId);
+          const fam = findFamilyById(fId);
+          if (fam) showToast(`👤 "${fam.name}" seçildi — bu cihazda hatırlanacak.`);
+          return;
+        }
+        const clearBtn = e.target.closest('[data-clear-my-family]');
+        if (clearBtn) {
+          setMyFamilyPreference('');
+          return;
+        }
+        const quickPay = e.target.closest('[data-my-quick-pay-from]');
+        if (quickPay) {
+          openPaymentEntryModal({
+            isManual: false,
+            fromId: quickPay.dataset.myQuickPayFrom,
+            toId: quickPay.dataset.myQuickPayTo,
+            maxAmount: parseFloat(quickPay.dataset.myQuickPayMax) || 0
+          });
+        }
+      });
+    }
+
+    // Upcoming Birthdays Card Actions
+    const editBdaysBtn = document.getElementById('editBirthdaysDatesBtn');
+    if (editBdaysBtn) {
+      editBdaysBtn.addEventListener('click', () => {
+        renderFamiliesPoolModal();
+        openModal('familiesModal');
+      });
+    }
+
+    const upcomingListEl = document.getElementById('upcomingBirthdaysList');
+    if (upcomingListEl) {
+      upcomingListEl.addEventListener('click', (e) => {
+        if (e.target.closest('[data-open-family-dates]')) {
+          renderFamiliesPoolModal();
+          openModal('familiesModal');
+          return;
+        }
+        const createBtn = e.target.closest('[data-create-bday-member]');
+        if (createBtn && !isReadonly()) {
+          handleCreateNewEvent({
+            memberId: createBtn.dataset.createBdayMember,
+            date: createBtn.dataset.createBdayIso
+          });
+        }
+      });
+    }
+
+    // Archive Status & Year Filters (Overview + Sidebar)
+    const ovArchiveFilters = document.getElementById('overviewArchiveFilters');
+    if (ovArchiveFilters) {
+      ovArchiveFilters.addEventListener('click', (e) => {
+        const seg = e.target.closest('[data-archive-status]');
+        if (!seg) return;
+        archiveStatusFilter = seg.dataset.archiveStatus || 'all';
+        renderAll();
+      });
+    }
+
+    [document.getElementById('overviewYearFilter'), document.getElementById('sidebarYearFilter')].forEach((sel) => {
+      if (!sel) return;
+      sel.addEventListener('change', (e) => {
+        archiveYearFilter = e.target.value || 'all';
+        renderAll();
+      });
+    });
 
     // Select Event from Archive
     document.getElementById('eventList').addEventListener('click', (e) => {
@@ -3787,6 +4368,26 @@
           }
         }
 
+        // Duplicate Payment Protection (within last 3 minutes, same pair & amount)
+        const recentDup = (state.settlementPayments || []).find((p) => {
+          if (p.fromId !== fromId || p.toId !== toId) return false;
+          if (Math.abs((Number(p.amount) || 0) - amount) > 0.01) return false;
+          const ts = Number(p.createdAt) || 0;
+          return ts > 0 && Date.now() - ts < 180000;
+        });
+        if (recentDup) {
+          const secsAgo = Math.max(1, Math.round((Date.now() - Number(recentDup.createdAt)) / 1000));
+          const fromLabel = findFamilyById(fromId)?.name || 'Gönderen';
+          const toLabel = toId === '__kumbara__' ? 'Kumbara (Ortak Kasa)' : findFamilyById(toId)?.name || 'Alıcı';
+          if (
+            !confirm(
+              `⚠️ Çift Ödeme Uyarısı!\n\n${fromLabel} → ${toLabel} için ${formatTRY(amount, false)} tutarında bir ödeme ${secsAgo} saniye önce zaten kaydedilmiş.\n\nYine de ikinci kez eklemek istiyor musunuz?`
+            )
+          ) {
+            return;
+          }
+        }
+
         const note = noteInput.value.trim();
         const entry = {
           id: uid('sp'),
@@ -4183,12 +4784,22 @@
         ['familiesModal', 'cardModal', 'backupModal', 'adminLoginModal', 'paymentEntryModal', 'allPaymentsModal'].forEach(closeModal);
       }
     });
+    // Auto Silent Cloud Sync when returning to PWA/Tab on Mobile or Desktop
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        maybeAutoRefreshCloud();
+      }
+    });
+    window.addEventListener('focus', () => {
+      maybeAutoRefreshCloud();
+    });
   }
 
   // ---------- Init ----------
   document.documentElement.setAttribute('data-theme', 'dark');
   initFloatingGhosts();
   initGhostsPreference();
+  initMyFamilyPreference();
   loadState();
   bindEvents();
   renderAll();

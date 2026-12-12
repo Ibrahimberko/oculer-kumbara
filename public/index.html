@@ -2,11 +2,16 @@
 <html lang="tr" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#09090B" id="themeColorMeta" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0D0B12" id="themeColorMeta" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+  <meta name="apple-mobile-web-app-title" content="Öcüler Kumbara" />
   <title>Öcüler Kumbara — Doğum Günü Hediye Paylaşımı</title>
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
-  <link rel="apple-touch-icon" href="icon.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
   <link rel="manifest" href="manifest.json" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -111,7 +116,10 @@
 
         <div class="section-label">
           <span>🎂 Doğum Günü Arşivi</span>
-          <span id="eventCountBadge" class="count-pill num">0</span>
+          <div class="section-label-right">
+            <select id="sidebarYearFilter" class="mini-year-select hidden" aria-label="Yıla göre filtrele"></select>
+            <span id="eventCountBadge" class="count-pill num">0</span>
+          </div>
         </div>
         <div id="eventList" class="event-list"></div>
       </div>
@@ -130,6 +138,11 @@
           <span>Yedekle / İçe Aktar</span>
         </button>
         <div class="sidebar-pref-row">
+          <div class="sidebar-my-family-row">
+            <label for="myFamilySelect" class="sr-only">Benim Ailem</label>
+            <span class="nav-ico" aria-hidden="true">👤</span>
+            <select id="myFamilySelect" class="sidebar-family-select" title="Kendi ailenizi seçin"></select>
+          </div>
           <button id="ghostToggleBtn" class="sidebar-nav-btn pref-btn" type="button" title="Uçuşan hayaletleri aç / kapat" aria-label="Uçuşan hayaletleri aç veya kapat">
             <span class="nav-ico">👻</span>
             <span id="ghostToggleLabel">Hayaletler: Açık</span>
@@ -160,6 +173,9 @@
               </button>
             </div>
           </header>
+
+          <!-- Personal "My Family" Quick Status Strip (Device-Local Preference) -->
+          <section id="myFamilyBanner" class="card my-family-card"></section>
 
           <!-- Combined Net Settlement Table: Who Owes Whom Across ALL Birthdays -->
           <section class="card settlement-card">
@@ -222,6 +238,24 @@
             </div>
           </section>
 
+          <!-- Upcoming Birthdays Countdown Card -->
+          <section id="upcomingBirthdaysCard" class="card upcoming-birthdays-card hidden">
+            <div class="card-header-row">
+              <div>
+                <h3 class="card-title with-ico">
+                  <span>🎈</span>
+                  <span>Sıradaki Doğum Günleri</span>
+                </h3>
+                <p class="card-subtitle" id="upcomingBirthdaysSub">Yaklaşan doğum günleri ve kalan gün sayısı</p>
+              </div>
+              <button id="editBirthdaysDatesBtn" class="btn btn-xs btn-outline admin-only" type="button">
+                <span>📅</span>
+                <span>Tarihleri Düzenle</span>
+              </button>
+            </div>
+            <div id="upcomingBirthdaysList" class="upcoming-grid"></div>
+          </section>
+
           <!-- Clickable Birthdays Archive Grid -->
           <section class="card">
             <div class="card-header-row">
@@ -231,6 +265,14 @@
                   <span>Doğum Günleri</span>
                 </h3>
                 <p class="card-subtitle">Harcama detaylarını ve pay dağılımını görmek için bir doğum gününe tıklayın</p>
+              </div>
+              <div id="overviewArchiveFilters" class="archive-filter-bar">
+                <div class="segmented-control archive-status-seg" role="group" aria-label="Durum filtresi">
+                  <button class="seg-btn active" type="button" data-archive-status="all">Tümü</button>
+                  <button class="seg-btn" type="button" data-archive-status="active">Aktif</button>
+                  <button class="seg-btn" type="button" data-archive-status="archived">Tamamlanan</button>
+                </div>
+                <select id="overviewYearFilter" class="mini-year-select hidden" aria-label="Yıl filtresi"></select>
               </div>
             </div>
             <div id="overviewEventsList" class="overview-events-grid"></div>
@@ -266,6 +308,7 @@
                   <span class="kicker-date num" id="heroDateDisplay"></span>
                 </div>
                 <div class="hero-top-actions admin-only">
+                  <button id="archiveEventBtn" class="btn btn-xs btn-outline" type="button" title="Doğum gününü tamamlananlara taşı / geri al">📦 Tamamlandı</button>
                   <button id="duplicateEventBtn" class="btn btn-xs btn-outline" type="button" title="Bu etkinliği kopyala">Kopyala</button>
                   <button id="deleteEventBtn" class="btn btn-xs btn-danger-ghost" type="button" title="Etkinliği sil">Sil</button>
                 </div>
@@ -506,7 +549,7 @@
 
           <div class="members-editor">
             <div class="members-editor-header">
-              <label>Kişiler ve Katsayılar</label>
+              <label>Kişiler, Katsayılar ve Doğum Günleri (Opsiyonel: GG.AA)</label>
               <button id="addMemberRowBtn" class="btn btn-xs btn-outline" type="button">+ Kişi Ekle</button>
             </div>
             <div id="memberRowsContainer" class="member-rows-container"></div>
@@ -683,6 +726,11 @@
       </div>
       <div class="modal-body all-payments-body">
         <div class="ledger-section">
+          <h3 class="ledger-section-title">🏆 Kumbara İstatistikleri &amp; Grup Rozetleri</h3>
+          <div id="groupAwardsGrid" class="awards-grid"></div>
+        </div>
+
+        <div class="ledger-section">
           <h3 class="ledger-section-title">👨‍👩‍👧‍👦 Aile Bazlı Tam Döküm (En Baştan Beri)</h3>
           <div id="allPaymentsFamilyLedger" class="ledger-list"></div>
         </div>
@@ -693,6 +741,11 @@
             <span id="allPaymentsHistoryCount" class="count-pill num">0</span>
           </div>
           <div id="overviewPaymentsHistoryList" class="ledger-table"></div>
+        </div>
+
+        <div class="ledger-section">
+          <h3 class="ledger-section-title">🎁 Geçmiş Hediye Arşivi</h3>
+          <div id="giftArchiveList" class="ledger-table"></div>
         </div>
 
         <div class="ledger-section">
