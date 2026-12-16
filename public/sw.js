@@ -15,7 +15,7 @@ self.addEventListener('push', (event) => {
     url: '/',
     tag: 'oculer-celebration',
     icon: '/icon-192.png',
-    badge: '/icon-192.png'
+    badge: '/badge-ghost-96.png'
   };
 
   if (event.data) {
@@ -32,7 +32,7 @@ self.addEventListener('push', (event) => {
   const options = {
     body: payload.body,
     icon: payload.icon || '/icon-192.png',
-    badge: payload.badge || '/icon-192.png',
+    badge: payload.badge || '/badge-ghost-96.png',
     tag: payload.tag || 'oculer-celebration',
     renotify: true,
     vibrate: [120, 60, 120],

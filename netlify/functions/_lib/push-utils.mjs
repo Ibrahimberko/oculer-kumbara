@@ -142,7 +142,7 @@ export async function sendPushExcludingMember(store, { excludeMemberId, title, b
     url,
     tag,
     icon: "/icon-192.png",
-    badge: "/icon-192.png"
+    badge: "/badge-ghost-96.png"
   });
 
   let sent = 0;

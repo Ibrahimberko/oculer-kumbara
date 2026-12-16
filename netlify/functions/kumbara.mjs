@@ -238,7 +238,7 @@ export default async (req, context) => {
         url: "/",
         tag: "oculer-push-test",
         icon: "/icon-192.png",
-        badge: "/icon-192.png"
+        badge: "/badge-ghost-96.png"
       });
       return jsonResponse({ ok: true });
     } catch (err) {
