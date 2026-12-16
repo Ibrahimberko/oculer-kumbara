@@ -2648,6 +2648,292 @@ body.readonly-mode #readonlyMetaBar {
 }
 
 /* ==========================================================================
+   INDIVIDUAL MEMBER LOGIN, BIRTHDAY CELEBRATION PLANNER & PUSH NOTIFICATIONS
+   ========================================================================== */
+.member-login-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.member-login-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.member-login-family-block {
+  background: rgba(255, 255, 255, 0.032);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.member-login-family-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.member-login-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.member-pick-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 15px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: rgba(255, 255, 255, 0.055);
+  color: #FFFFFF;
+  font-family: inherit;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.member-pick-chip:hover {
+  border-color: rgba(217, 107, 74, 0.6);
+  background: rgba(217, 107, 74, 0.16);
+  transform: translateY(-1px);
+}
+
+.member-pick-chip.is-selected {
+  border-color: rgba(56, 201, 138, 0.65);
+  background: rgba(56, 201, 138, 0.15);
+  color: #A7F3D0;
+}
+
+.member-login-footnote {
+  margin: 0;
+  font-size: 0.76rem;
+  line-height: 1.45;
+  color: var(--ink-muted);
+  background: rgba(156, 133, 201, 0.09);
+  border: 1px solid rgba(156, 133, 201, 0.24);
+  border-radius: 11px;
+  padding: 10px 12px;
+}
+
+.push-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--ink-soft);
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  white-space: nowrap;
+}
+
+.push-pill-btn:hover {
+  border-color: rgba(217, 107, 74, 0.5);
+  background: rgba(217, 107, 74, 0.14);
+  color: #FFFFFF;
+}
+
+.push-pill-btn.is-active {
+  border-color: rgba(56, 201, 138, 0.45);
+  background: rgba(56, 201, 138, 0.14);
+  color: #8BE7BD;
+}
+
+.push-pill-btn.needs-attention {
+  border-color: rgba(233, 180, 84, 0.5);
+  background: rgba(233, 180, 84, 0.14);
+  color: #F6CF86;
+}
+
+/* Planned Birthday Celebrations Card */
+.celebrations-card {
+  border-color: rgba(217, 107, 74, 0.24);
+}
+
+.celebrations-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.celebration-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(217, 107, 74, 0.08) 0%, rgba(255, 255, 255, 0.03) 100%);
+  border: 1px solid var(--border);
+  flex-wrap: wrap;
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+
+.celebration-item:hover {
+  border-color: rgba(217, 107, 74, 0.42);
+}
+
+.celebration-item.is-today {
+  background: linear-gradient(135deg, rgba(233, 180, 84, 0.16) 0%, rgba(217, 107, 74, 0.12) 100%);
+  border-color: rgba(233, 180, 84, 0.52);
+}
+
+.celebration-item.is-past {
+  opacity: 0.65;
+}
+
+.celebration-left {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+}
+
+.celebration-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.celebration-name {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: #FFFFFF;
+}
+
+.surprise-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(156, 133, 201, 0.16);
+  border: 1px solid rgba(156, 133, 201, 0.36);
+  color: #D7C7F4;
+}
+
+.celebration-date-line {
+  font-size: 0.83rem;
+  font-weight: 600;
+  color: #F4C4B2;
+}
+
+.celebration-note-line {
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+}
+
+.celebration-meta-line {
+  font-size: 0.71rem;
+  color: var(--ink-muted);
+}
+
+.celebration-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.celebration-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.surprise-hint-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(156, 133, 201, 0.11);
+  border: 1px solid rgba(156, 133, 201, 0.28);
+  font-size: 0.76rem;
+  line-height: 1.45;
+  color: #DDD0F5;
+}
+
+.push-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.push-status-box {
+  padding: 13px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.035);
+  font-size: 0.83rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.push-status-box.is-active {
+  border-color: rgba(56, 201, 138, 0.4);
+  background: rgba(56, 201, 138, 0.1);
+}
+
+.push-guide-box {
+  padding: 13px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(233, 180, 84, 0.35);
+  background: rgba(233, 180, 84, 0.09);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.push-guide-box h4 {
+  margin: 0 0 8px;
+  font-size: 0.86rem;
+  color: #F6CF86;
+}
+
+.push-guide-box ol {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.push-guide-box p {
+  margin: 0;
+}
+
+.push-modal-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ==========================================================================
    RESPONSIVE BREAKPOINTS
    ========================================================================== */
 @media (max-width: 1080px) {

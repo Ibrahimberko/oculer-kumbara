@@ -139,10 +139,14 @@
         </button>
         <div class="sidebar-pref-row">
           <div class="sidebar-my-family-row">
-            <label for="myFamilySelect" class="sr-only">Benim Ailem</label>
+            <label for="myMemberSelect" class="sr-only">Ben Kimim</label>
             <span class="nav-ico" aria-hidden="true">👤</span>
-            <select id="myFamilySelect" class="sidebar-family-select" title="Kendi ailenizi seçin"></select>
+            <select id="myMemberSelect" class="sidebar-family-select" title="Kendi adınızı seçin"></select>
           </div>
+          <button id="sidebarPushBtn" class="sidebar-nav-btn pref-btn" type="button" title="Telefon bildirim ayarları">
+            <span class="nav-ico" id="sidebarPushIcon">🔔</span>
+            <span id="sidebarPushLabel">Bildirimler: Kapalı</span>
+          </button>
           <button id="ghostToggleBtn" class="sidebar-nav-btn pref-btn" type="button" title="Uçuşan hayaletleri aç / kapat" aria-label="Uçuşan hayaletleri aç veya kapat">
             <span class="nav-ico">👻</span>
             <span id="ghostToggleLabel">Hayaletler: Açık</span>
@@ -236,6 +240,26 @@
             <div class="progress-track">
               <div id="ovProgressFill" class="progress-fill" style="width: 0%"></div>
             </div>
+          </section>
+
+          <!-- Planned Birthday Celebrations & Push Notifications Card -->
+          <section id="celebrationsCard" class="card celebrations-card">
+            <div class="card-header-row">
+              <div>
+                <h3 class="card-title with-ico">
+                  <span>🎉</span>
+                  <span>Doğum Günü Kutlama Günleri</span>
+                </h3>
+                <p class="card-subtitle" id="celebrationsCardSub">Planlanan kutlama günleri telefonlara bildirim düşer — doğum günü sahibine gizli kalır 🤫</p>
+              </div>
+              <div class="table-controls">
+                <span id="pushActiveCountPill" class="count-pill hidden" title="Bildirimi açık kişi sayısı">🔔 0</span>
+                <button id="openCelebrationModalBtn" class="btn btn-xs btn-primary" type="button">
+                  <span>+ Kutlama Günü Belirle</span>
+                </button>
+              </div>
+            </div>
+            <div id="celebrationsList" class="celebrations-grid"></div>
           </section>
 
           <!-- Upcoming Birthdays Countdown Card -->
@@ -751,6 +775,118 @@
         <div class="ledger-section">
           <h3 class="ledger-section-title">🛍️ Doğum Günlerinde Yapılan Peşin Harcamalar</h3>
           <div id="allPaymentsExpensesLedger" class="ledger-table"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: First-Entry Individual Person Login ("Ben Kimim?") -->
+  <div id="memberLoginModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="memberLoginTitle">
+    <div class="modal-backdrop" id="memberLoginBackdrop"></div>
+    <div class="modal-panel modal-md">
+      <div class="modal-header">
+        <div>
+          <h2 id="memberLoginTitle">👻 Hoş geldin! Sen kimsin?</h2>
+          <p class="modal-sub">Adını seç — hem ailenin hesap durumunu anında gör hem de doğum günü sürpriz bildirimleri doğru kişilere gitsin.</p>
+        </div>
+        <button id="closeMemberLoginBtn" class="icon-btn hidden" type="button" data-close-modal="memberLoginModal" aria-label="Kapat">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body member-login-body">
+        <div id="memberLoginGrid" class="member-login-groups"></div>
+        <p class="member-login-footnote">🤫 Seçimin sadece bu cihazda hatırlanır. Kendi doğum günün için planlanan sürprizler sana görünmez ve telefonuna bildirim düşmez.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Birthday Celebration Day Planner -->
+  <div id="celebrationModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="celebrationModalTitle">
+    <div class="modal-backdrop" data-close-modal="celebrationModal"></div>
+    <div class="modal-panel modal-sm">
+      <div class="modal-header">
+        <div>
+          <h2 id="celebrationModalTitle">🎉 Kutlama Günü Belirle</h2>
+          <p class="modal-sub">Planlandığında anında, 1 gün kala (09:00) ve kutlama günü sabahı (09:00) telefonlara bildirim düşer.</p>
+        </div>
+        <button class="icon-btn" type="button" data-close-modal="celebrationModal" aria-label="Kapat">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <form id="celebrationForm" class="modal-body pin-form">
+        <input id="celebrationIdInput" type="hidden" />
+        <div class="field">
+          <label for="celebrationMemberSelect">Kimin Doğum Günü Kutlanacak?</label>
+          <select id="celebrationMemberSelect" class="select-input" required></select>
+        </div>
+
+        <div id="celebrationExternalWrap" class="field hidden">
+          <label for="celebrationExternalInput">Kişi Adı (Grup Dışı)</label>
+          <input id="celebrationExternalInput" type="text" maxlength="60" placeholder="Örn: Ali" />
+        </div>
+
+        <div class="payment-manual-pickers">
+          <div class="field">
+            <label for="celebrationDateInput">Kutlama Tarihi</label>
+            <input id="celebrationDateInput" type="date" required />
+          </div>
+          <div class="field">
+            <label for="celebrationTimeInput">Saat (Opsiyonel)</label>
+            <input id="celebrationTimeInput" type="time" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="celebrationNoteInput">Yer / Kısa Not (Opsiyonel)</label>
+          <input id="celebrationNoteInput" type="text" maxlength="140" placeholder="Örn: Cumartesi akşamı Kadıköy sürpriz yemek" />
+        </div>
+
+        <div id="celebrationSurpriseHint" class="surprise-hint-box">
+          <span>🤫</span>
+          <span id="celebrationSurpriseHintText">Doğum günü sahibinin telefonuna bildirim gitmeyecek ve kendi ekranında gizli kalacak.</span>
+        </div>
+
+        <div id="celebrationFormError" class="pin-error hidden"></div>
+
+        <div class="pin-form-actions">
+          <button class="btn btn-ghost btn-sm" type="button" data-close-modal="celebrationModal">İptal</button>
+          <button id="celebrationSubmitBtn" class="btn btn-primary" type="submit">🎉 Kaydet &amp; Bildir</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Phone Push Notifications Setup & iOS/Android Guide -->
+  <div id="pushSettingsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="pushSettingsTitle">
+    <div class="modal-backdrop" data-close-modal="pushSettingsModal"></div>
+    <div class="modal-panel modal-sm">
+      <div class="modal-header">
+        <div>
+          <h2 id="pushSettingsTitle">🔔 Telefon Bildirimleri</h2>
+          <p class="modal-sub">Android ve iPhone'da doğum günü kutlama hatırlatmalarını alın.</p>
+        </div>
+        <button class="icon-btn" type="button" data-close-modal="pushSettingsModal" aria-label="Kapat">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body push-modal-body">
+        <div id="pushStatusBox" class="push-status-box"></div>
+        <div id="pushIosGuideBox" class="push-guide-box hidden">
+          <h4>📱 iPhone / iPad İçin Tek Seferlik Adım</h4>
+          <ol>
+            <li>Safari alt menüdeki <strong>Paylaş (⬆️)</strong> simgesine dokun.</li>
+            <li><strong>Ana Ekrana Ekle</strong> seçeneğine dokun.</li>
+            <li>Ana ekrandaki <strong>👻 Öcüler Kumbara</strong> ikonundan aç ve <strong>Bildirimleri Aç</strong>'a bas.</li>
+          </ol>
+        </div>
+        <div id="pushDeniedGuideBox" class="push-guide-box hidden">
+          <h4>⚠️ Bildirim İzni Engellenmiş</h4>
+          <p>Bu cihazda bildirim izni daha önce kapatılmış. Telefonun <strong>Ayarlar → Bildirimler</strong> (veya tarayıcı site ayarları) bölümünden <strong>Öcüler Kumbara</strong> için bildirimlere izin verdikten sonra sayfayı yenileyin.</p>
+        </div>
+        <div class="push-modal-actions">
+          <button id="pushEnableBtn" class="btn btn-primary" type="button">🔔 Bildirimleri Aç</button>
+          <button id="pushTestBtn" class="btn btn-outline hidden" type="button">📲 Test Bildirimi Gönder</button>
+          <button id="pushDisableBtn" class="btn btn-danger-ghost btn-sm hidden" type="button">Bildirimleri Kapat</button>
         </div>
       </div>
     </div>

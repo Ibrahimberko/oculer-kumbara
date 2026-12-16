@@ -50,6 +50,8 @@
   const PIN_STORAGE_KEY = 'oculer_kumbara_admin_pin_v1';
   const GHOSTS_STORAGE_KEY = 'oculer_kumbara_ghosts_v1';
   const MY_FAMILY_STORAGE_KEY = 'oculer_kumbara_my_family_v1';
+  const MY_MEMBER_STORAGE_KEY = 'oculer_kumbara_my_member_v1';
+  const TR_DAYS = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
   const TR_MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
   const TR_MONTHS_SHORT = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
 
@@ -59,7 +61,17 @@
   let currentCardModalMode = 'event'; // 'overview' | 'event'
   let pendingPaymentDraft = null;
   let lastOverviewComplete = null;
+  let myMemberId = '';
   let myFamilyId = '';
+  let pushSupported = false;
+  let pushIsIosBrowser = false;
+  let pushConfigured = false;
+  let pushVapidPublicKey = '';
+  let pushSwRegistration = null;
+  let pushSubscription = null;
+  let pushSubscribedMemberIds = [];
+  let pushBusy = false;
+  let hasShownInitialMemberPrompt = false;
   let archiveStatusFilter = 'all'; // 'all' | 'active' | 'archived'
   let archiveYearFilter = 'all'; // 'all' | 'YYYY'
   let lastAutoRefreshAt = 0;
@@ -192,21 +204,93 @@
     return String(evt.giftName || '').trim();
   }
 
-  function initMyFamilyPreference() {
+  function initMyMemberPreference() {
     try {
-      myFamilyId = localStorage.getItem(MY_FAMILY_STORAGE_KEY) || '';
+      myMemberId = localStorage.getItem(MY_MEMBER_STORAGE_KEY) || '';
     } catch (_) {
-      myFamilyId = '';
+      myMemberId = '';
     }
   }
 
-  function setMyFamilyPreference(famId) {
-    myFamilyId = famId || '';
+  function syncDerivedFamilyFromMember() {
+    if (!state || !Array.isArray(state.families)) return;
+    if (myMemberId) {
+      const found = findMemberById(myMemberId);
+      if (found) {
+        myFamilyId = found.family.id;
+        return;
+      }
+      myMemberId = '';
+      try { localStorage.removeItem(MY_MEMBER_STORAGE_KEY); } catch (_) {}
+    }
+    myFamilyId = '';
+  }
+
+  function setMyMemberPreference(memberId, opts = {}) {
+    myMemberId = memberId || '';
     try {
-      if (myFamilyId) localStorage.setItem(MY_FAMILY_STORAGE_KEY, myFamilyId);
-      else localStorage.removeItem(MY_FAMILY_STORAGE_KEY);
+      if (myMemberId) localStorage.setItem(MY_MEMBER_STORAGE_KEY, myMemberId);
+      else localStorage.removeItem(MY_MEMBER_STORAGE_KEY);
+      localStorage.removeItem(MY_FAMILY_STORAGE_KEY);
     } catch (_) {}
+    syncDerivedFamilyFromMember();
     renderAll();
+    updatePushUI();
+    if (pushSubscription && myMemberId && isCloudMode) {
+      syncPushSubscriptionWithServer(pushSubscription).catch(() => {});
+    }
+    if (isCloudMode && opts.refreshCloud !== false) {
+      refreshFromCloud(false, { forceReload: true });
+    }
+  }
+
+  function formatCelebrationDateFullTR(iso) {
+    const parts = String(iso || '').split('-').map(Number);
+    if (parts.length !== 3) return iso || '';
+    const [y, m, d] = parts;
+    const dt = new Date(y, m - 1, d);
+    const dayName = TR_DAYS[dt.getDay()] || '';
+    const monthName = TR_MONTHS[m - 1] || '';
+    return `${d} ${monthName} ${y} ${dayName}`.trim();
+  }
+
+  function formatCelebrationDateShortTR(iso) {
+    const parts = String(iso || '').split('-').map(Number);
+    if (parts.length !== 3) return iso || '';
+    const mIdx = parts[1] - 1;
+    return `${parts[2]} ${TR_MONTHS_SHORT[mIdx] || ''}`.trim();
+  }
+
+  function getDaysUntilISO(iso) {
+    const parts = String(iso || '').split('-').map(Number);
+    if (parts.length !== 3) return null;
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const target = new Date(parts[0], parts[1] - 1, parts[2]);
+    return Math.round((target.getTime() - todayStart.getTime()) / 86400000);
+  }
+
+  function detectIosDevice() {
+    const ua = navigator.userAgent || '';
+    return /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  }
+
+  function isStandalonePwa() {
+    return (
+      window.navigator.standalone === true ||
+      (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+    );
+  }
+
+  function urlBase64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const rawData = atob(base64);
+    const outputArray = new Uint8Array(rawData.length);
+    for (let i = 0; i < rawData.length; i += 1) {
+      outputArray[i] = rawData.charCodeAt(i);
+    }
+    return outputArray;
   }
 
   function formatTRY(amount, whole) {
@@ -720,6 +804,7 @@
       st.settlementPayments = migrated;
     }
     st.lockOverviewPayments = Boolean(st.lockOverviewPayments);
+    if (!Array.isArray(st.celebrations)) st.celebrations = [];
     return st;
   }
 
@@ -748,7 +833,8 @@
       events: [sampleEvent],
       activeEventId: sampleEvent.id,
       settlementPayments: [],
-      lockOverviewPayments: false
+      lockOverviewPayments: false,
+      celebrations: []
     };
   }
 
@@ -928,9 +1014,12 @@
   async function refreshFromCloud(showFeedback = false, opts = {}) {
     if (window.location.protocol === 'file:' || isSharedLinkMode) return false;
     const isSilentAuto = Boolean(opts && opts.silentAuto);
+    const forceReload = Boolean(opts && opts.forceReload);
     if (isSilentAuto && (cloudSyncState === 'dirty' || cloudSyncState === 'saving')) return false;
     try {
-      const res = await fetch('/api/kumbara', { cache: 'no-store' });
+      const reqHeaders = {};
+      if (myMemberId) reqHeaders['X-Member-Id'] = myMemberId;
+      const res = await fetch('/api/kumbara', { cache: 'no-store', headers: reqHeaders });
       const ct = res.headers.get('content-type') || '';
       if (!res.ok || !ct.includes('application/json')) return false;
       const json = await res.json();
@@ -940,7 +1029,7 @@
       isCloudMode = true;
       if (json.initialized && json.data && Array.isArray(json.data.events) && json.data.events.length > 0) {
         const nextUpdatedAt = json.data.updatedAt || null;
-        if (isSilentAuto && prevUpdatedAt && nextUpdatedAt && nextUpdatedAt === prevUpdatedAt) {
+        if (isSilentAuto && !forceReload && prevUpdatedAt && nextUpdatedAt && nextUpdatedAt === prevUpdatedAt) {
           return true;
         }
         const keepActiveId = state?.activeEventId;
@@ -956,6 +1045,8 @@
         cloudSyncState = 'dirty';
       }
 
+      syncDerivedFamilyFromMember();
+
       if (!isAdminAuthenticated) {
         const savedPin = getStoredPin();
         if (savedPin) {
@@ -970,6 +1061,21 @@
       }
 
       renderAll();
+      if (!myMemberId && !isSharedLinkMode && !hasShownInitialMemberPrompt) {
+        hasShownInitialMemberPrompt = true;
+        openMemberLoginModal(false);
+      }
+      if (!pushSwRegistration && !pushConfigured) {
+        initPushEngine();
+      } else {
+        refreshPushStatus();
+      }
+      if (window.location.hash === '#celebrations') {
+        setTimeout(() => {
+          const celCard = document.getElementById('celebrationsCard');
+          if (celCard) celCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 120);
+      }
       if (showFeedback) {
         showToast('Güncel veriler buluttan yenilendi.');
       } else if (isSilentAuto && prevUpdatedAt && cloudUpdatedAt && cloudUpdatedAt !== prevUpdatedAt) {
@@ -1579,49 +1685,390 @@
     }
   }
 
-  function syncMyFamilySelect() {
-    const sel = document.getElementById('myFamilySelect');
+  function syncMyMemberSelect() {
+    syncDerivedFamilyFromMember();
+    const sel = document.getElementById('myMemberSelect');
     if (!sel) return;
-    if (myFamilyId && !state.families.some((f) => f.id === myFamilyId)) {
-      myFamilyId = '';
-      try { localStorage.removeItem(MY_FAMILY_STORAGE_KEY); } catch (_) {}
-    }
-    const opts = ['<option value="">Benim Ailem (Seç)</option>'];
-    state.families.forEach((f) => {
-      opts.push(`<option value="${escapeHtml(f.id)}">${escapeHtml(f.name)}</option>`);
+    const opts = ['<option value="">Ben Kimim? (Seç)</option>'];
+    state.families.forEach((fam) => {
+      if (!fam.members || fam.members.length === 0) return;
+      opts.push(`<optgroup label="${escapeHtml(fam.name)}">`);
+      fam.members.forEach((m) => {
+        opts.push(`<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)}</option>`);
+      });
+      opts.push('</optgroup>');
     });
     sel.innerHTML = opts.join('');
-    sel.value = myFamilyId || '';
+    sel.value = myMemberId || '';
+  }
+
+  function openMemberLoginModal(allowDismiss = false) {
+    const grid = document.getElementById('memberLoginGrid');
+    const closeBtn = document.getElementById('closeMemberLoginBtn');
+    const backdrop = document.getElementById('memberLoginBackdrop');
+    if (!grid) return;
+
+    const canClose = Boolean(allowDismiss || myMemberId);
+    if (closeBtn) closeBtn.classList.toggle('hidden', !canClose);
+    if (backdrop) {
+      if (canClose) backdrop.setAttribute('data-close-modal', 'memberLoginModal');
+      else backdrop.removeAttribute('data-close-modal');
+    }
+
+    grid.innerHTML = state.families
+      .filter((fam) => fam.members && fam.members.length > 0)
+      .map((fam) => {
+        const chips = fam.members
+          .map((m) => {
+            const selected = m.id === myMemberId ? 'is-selected' : '';
+            return `
+              <button class="member-pick-chip ${selected}" type="button" data-login-member="${escapeHtml(m.id)}">
+                <span class="party-dot" style="background:${escapeHtml(fam.color || '#D96B4A')};width:8px;height:8px;border-radius:50%;flex-shrink:0;"></span>
+                <span>${escapeHtml(m.name)}</span>
+                ${selected ? '<span>✓</span>' : ''}
+              </button>
+            `;
+          })
+          .join('');
+        return `
+          <div class="member-login-family-block">
+            <div class="member-login-family-head">
+              <span class="party-dot" style="background:${escapeHtml(fam.color || '#D96B4A')};width:8px;height:8px;border-radius:50%;"></span>
+              <span>${escapeHtml(fam.name)}</span>
+            </div>
+            <div class="member-login-chips">${chips}</div>
+          </div>
+        `;
+      })
+      .join('');
+
+    openModal('memberLoginModal');
+  }
+
+  // ---------- Web Push Notifications Engine (Android + iPhone PWA) ----------
+  async function syncPushSubscriptionWithServer(sub) {
+    if (!sub || !myMemberId || !isCloudMode) return false;
+    const found = findMemberById(myMemberId);
+    const subJson = typeof sub.toJSON === 'function' ? sub.toJSON() : sub;
+    const res = await fetch('/api/kumbara/push/subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        memberId: myMemberId,
+        memberName: found ? found.member.name : '',
+        familyId: found ? found.family.id : '',
+        subscription: subJson
+      })
+    });
+    const json = await res.json().catch(() => ({}));
+    if (res.ok && json.ok) {
+      if (Array.isArray(json.subscribedMemberIds)) {
+        pushSubscribedMemberIds = json.subscribedMemberIds;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  async function refreshPushStatus() {
+    if (!isCloudMode || window.location.protocol === 'file:') return;
+    try {
+      const endpoint = pushSubscription?.endpoint || '';
+      const q = endpoint ? `?endpoint=${encodeURIComponent(endpoint)}` : '';
+      const res = await fetch(`/api/kumbara/push/status${q}`, { cache: 'no-store' });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.ok) {
+        if (Array.isArray(json.subscribedMemberIds)) {
+          pushSubscribedMemberIds = json.subscribedMemberIds;
+        }
+        // If browser has an active subscription not yet synced or linked to a different member, sync it now
+        if (pushSubscription && myMemberId && (!json.subscribed || json.memberId !== myMemberId)) {
+          await syncPushSubscriptionWithServer(pushSubscription).catch(() => {});
+        }
+        updatePushUI();
+      }
+    } catch (_) {}
+  }
+
+  async function initPushEngine() {
+    if (window.location.protocol === 'file:' || isSharedLinkMode) return;
+    pushIsIosBrowser = detectIosDevice() && !isStandalonePwa();
+    pushSupported =
+      'serviceWorker' in navigator &&
+      'PushManager' in window &&
+      'Notification' in window;
+
+    try {
+      const cfgRes = await fetch('/api/kumbara/push/config', { cache: 'no-store' });
+      const cfgJson = await cfgRes.json().catch(() => ({}));
+      if (cfgRes.ok && cfgJson.ok) {
+        pushConfigured = Boolean(cfgJson.configured);
+        pushVapidPublicKey = cfgJson.publicKey || '';
+      }
+    } catch (_) {}
+
+    if (pushSupported) {
+      try {
+        pushSwRegistration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+        pushSubscription = await pushSwRegistration.pushManager.getSubscription();
+      } catch (err) {
+        console.warn('Service worker registration warning:', err);
+      }
+    }
+
+    await refreshPushStatus();
+    updatePushUI();
+  }
+
+  function updatePushUI() {
+    const isSubscribed = Boolean(pushSubscription && 'Notification' in window && Notification.permission === 'granted');
+    const sbBtn = document.getElementById('sidebarPushBtn');
+    const sbIcon = document.getElementById('sidebarPushIcon');
+    const sbLabel = document.getElementById('sidebarPushLabel');
+    if (sbBtn && sbLabel) {
+      if (sbIcon) sbIcon.textContent = isSubscribed ? '🔔' : '🔕';
+      sbLabel.textContent = isSubscribed ? 'Bildirimler: Açık' : 'Bildirimler: Kapalı';
+    }
+
+    const activeCountPill = document.getElementById('pushActiveCountPill');
+    if (activeCountPill) {
+      const cnt = pushSubscribedMemberIds.length;
+      if (cnt > 0) {
+        activeCountPill.classList.remove('hidden');
+        activeCountPill.textContent = `🔔 ${cnt} kişi bildirimde`;
+      } else {
+        activeCountPill.classList.add('hidden');
+      }
+    }
+
+    // Update top banner push button if rendered
+    const bannerPushBtn = document.getElementById('bannerPushToggleBtn');
+    if (bannerPushBtn) {
+      bannerPushBtn.classList.toggle('is-active', isSubscribed);
+      bannerPushBtn.classList.toggle('needs-attention', !isSubscribed && isCloudMode);
+      bannerPushBtn.textContent = isSubscribed ? '🔔 Bildirim Açık' : '🔔 Bildirimleri Aç';
+    }
+
+    renderPushSettingsModalContent();
+  }
+
+  function renderPushSettingsModalContent() {
+    const statusBox = document.getElementById('pushStatusBox');
+    const iosBox = document.getElementById('pushIosGuideBox');
+    const deniedBox = document.getElementById('pushDeniedGuideBox');
+    const enableBtn = document.getElementById('pushEnableBtn');
+    const testBtn = document.getElementById('pushTestBtn');
+    const disableBtn = document.getElementById('pushDisableBtn');
+    if (!statusBox) return;
+
+    const found = myMemberId ? findMemberById(myMemberId) : null;
+    const personLabel = found ? `${found.member.name} (${found.family.name})` : 'Seçilmedi';
+    const perm = 'Notification' in window ? Notification.permission : 'unsupported';
+    const isSubscribed = Boolean(pushSubscription && perm === 'granted');
+
+    statusBox.classList.toggle('is-active', isSubscribed);
+    iosBox.classList.add('hidden');
+    deniedBox.classList.add('hidden');
+
+    if (pushIsIosBrowser) {
+      statusBox.innerHTML = `<strong>👤 Giriş yapan:</strong> ${escapeHtml(personLabel)}<br/>iPhone / iPad'de gerçek telefon bildirimi alabilmek için uygulamayı önce <strong>Ana Ekrana</strong> eklemen gerekiyor.`;
+      iosBox.classList.remove('hidden');
+      enableBtn.classList.add('hidden');
+      testBtn.classList.add('hidden');
+      disableBtn.classList.add('hidden');
+      return;
+    }
+
+    if (!isCloudMode) {
+      statusBox.innerHTML = 'Bildirimler canlı site (<strong>oculer-kumbara.netlify.app</strong>) üzerinden çalışır.';
+      enableBtn.classList.add('hidden');
+      testBtn.classList.add('hidden');
+      disableBtn.classList.add('hidden');
+      return;
+    }
+
+    if (!pushSupported) {
+      statusBox.innerHTML = 'Bu tarayıcı Web Push bildirimlerini desteklemiyor. Android\'de <strong>Chrome</strong>, iPhone\'da ise <strong>Safari → Ana Ekrana Ekle</strong> ile açın.';
+      enableBtn.classList.add('hidden');
+      testBtn.classList.add('hidden');
+      disableBtn.classList.add('hidden');
+      return;
+    }
+
+    if (!pushConfigured || !pushVapidPublicKey) {
+      statusBox.innerHTML = 'Sunucuda bildirim anahtarları henüz aktif görünmüyor. Birkaç saniye sonra tekrar deneyin.';
+      enableBtn.classList.add('hidden');
+      testBtn.classList.add('hidden');
+      disableBtn.classList.add('hidden');
+      return;
+    }
+
+    if (perm === 'denied') {
+      statusBox.innerHTML = `<strong>👤 Giriş yapan:</strong> ${escapeHtml(personLabel)}<br/>Durum: <strong>İzin Engelli</strong>`;
+      deniedBox.classList.remove('hidden');
+      enableBtn.classList.add('hidden');
+      testBtn.classList.add('hidden');
+      disableBtn.classList.add('hidden');
+      return;
+    }
+
+    if (isSubscribed) {
+      statusBox.innerHTML = `<strong>✅ Bildirimler bu cihazda aktif!</strong><br/>Kişi: <strong>${escapeHtml(personLabel)}</strong><br/>Kutlama günü belirlendiğinde anında, 1 gün kala (09:00) ve kutlama günü sabahı (09:00) telefonuna bildirim düşecek. <em>(Kendi doğum günün sürpriz kalır 🤫)</em>`;
+      enableBtn.classList.add('hidden');
+      testBtn.classList.remove('hidden');
+      disableBtn.classList.remove('hidden');
+    } else {
+      statusBox.innerHTML = `<strong>👤 Giriş yapan:</strong> ${escapeHtml(personLabel)}<br/>Durum: <strong>Kapalı</strong> — Açtığında doğum günü kutlama günleri telefonuna bildirim olarak düşer (kendi doğum günün hariç 🤫).`;
+      enableBtn.classList.remove('hidden');
+      enableBtn.disabled = pushBusy;
+      enableBtn.textContent = pushBusy ? 'Açılıyor...' : '🔔 Bildirimleri Aç';
+      testBtn.classList.add('hidden');
+      disableBtn.classList.add('hidden');
+    }
+  }
+
+  function openPushSettingsModal() {
+    if (!myMemberId) {
+      openMemberLoginModal(false);
+      showToast('Önce kendi adını seç, ardından bildirimleri açabilirsin.');
+      return;
+    }
+    renderPushSettingsModalContent();
+    openModal('pushSettingsModal');
+  }
+
+  async function enablePushNotifications() {
+    if (pushBusy) return;
+    if (!myMemberId) {
+      openMemberLoginModal(false);
+      return;
+    }
+    if (pushIsIosBrowser) {
+      openPushSettingsModal();
+      return;
+    }
+    if (!pushSupported || !pushConfigured || !pushVapidPublicKey) {
+      openPushSettingsModal();
+      return;
+    }
+
+    pushBusy = true;
+    renderPushSettingsModalContent();
+
+    try {
+      const permission = await Notification.requestPermission();
+      if (permission !== 'granted') {
+        renderPushSettingsModalContent();
+        showToast('Bildirim izni verilmedi.');
+        return;
+      }
+
+      if (!pushSwRegistration) {
+        pushSwRegistration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+      }
+      await navigator.serviceWorker.ready;
+
+      let sub = await pushSwRegistration.pushManager.getSubscription();
+      if (!sub) {
+        sub = await pushSwRegistration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(pushVapidPublicKey)
+        });
+      }
+
+      pushSubscription = sub;
+      const saved = await syncPushSubscriptionWithServer(sub);
+      if (!saved) {
+        showToast('Bildirim aboneliği sunucuya kaydedilemedi, tekrar deneyin.', 3600);
+        return;
+      }
+
+      updatePushUI();
+      showToast('🔔 Bildirimler açıldı! İstersen hemen test bildirimi gönderebilirsin.', 3600);
+    } catch (err) {
+      console.error('Enable push error:', err);
+      showToast('Bildirimler açılamadı: ' + (err?.message || 'Lütfen tekrar deneyin.'), 3800);
+    } finally {
+      pushBusy = false;
+      updatePushUI();
+    }
+  }
+
+  async function disablePushNotifications() {
+    if (pushBusy || !pushSubscription) return;
+    pushBusy = true;
+    try {
+      const endpoint = pushSubscription.endpoint;
+      await fetch('/api/kumbara/push/subscribe', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ endpoint })
+      }).catch(() => {});
+      await pushSubscription.unsubscribe().catch(() => {});
+      pushSubscription = null;
+      await refreshPushStatus();
+      updatePushUI();
+      showToast('🔕 Bu cihazda bildirimler kapatıldı.');
+    } finally {
+      pushBusy = false;
+      updatePushUI();
+    }
+  }
+
+  async function sendTestPushNotification() {
+    if (!pushSubscription?.endpoint) {
+      showToast('Önce bildirimleri açmalısın.');
+      return;
+    }
+    const testBtn = document.getElementById('pushTestBtn');
+    if (testBtn) {
+      testBtn.disabled = true;
+      testBtn.textContent = 'Gönderiliyor...';
+    }
+    try {
+      const res = await fetch('/api/kumbara/push/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ endpoint: pushSubscription.endpoint, memberId: myMemberId })
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok) {
+        if (res.status === 410) {
+          pushSubscription = null;
+          updatePushUI();
+        }
+        showToast(json.error || 'Test bildirimi gönderilemedi.', 3600);
+        return;
+      }
+      showToast('📲 Test bildirimi gönderildi — telefonunun bildirim çubuğunu kontrol et!', 3600);
+    } catch (_) {
+      showToast('Bağlantı hatası: test bildirimi gönderilemedi.');
+    } finally {
+      if (testBtn) {
+        testBtn.disabled = false;
+        testBtn.textContent = '📲 Test Bildirimi Gönder';
+      }
+    }
   }
 
   function renderMyFamilyBanner(summary, allowPay) {
     const banner = document.getElementById('myFamilyBanner');
     if (!banner) return;
-    syncMyFamilySelect();
+    syncMyMemberSelect();
     banner.classList.remove('has-debt', 'is-creditor', 'is-settled');
 
-    if (!myFamilyId) {
-      const pills = state.families
-        .map(
-          (f) => `
-          <button class="my-family-pick-pill" type="button" data-pick-my-family="${escapeHtml(f.id)}">
-            <span class="party-dot" style="background:${escapeHtml(f.color || '#D96B4A')};width:7px;height:7px;border-radius:50%;display:inline-block;"></span>
-            <span>${escapeHtml(f.name)}</span>
-          </button>`
-        )
-        .join('');
+    const found = myMemberId ? findMemberById(myMemberId) : null;
+    if (!found) {
       banner.innerHTML = `
         <div class="my-family-prompt">
-          <span class="my-family-prompt-label">👤 Hangi ailesiniz? Seçin, durumunuzu anında görün:</span>
-          <div class="my-family-pills">${pills}</div>
+          <span class="my-family-prompt-label">👤 Bireysel giriş yap: Adını seç, hem hesap durumunu gör hem bildirimleri aç!</span>
+          <button class="btn btn-xs btn-primary" type="button" data-open-member-login="1">👤 Adımı Seç</button>
         </div>
       `;
       return;
     }
 
-    const fam = findFamilyById(myFamilyId);
-    if (!fam) return;
-
+    const { member, family: fam } = found;
     const myDebts = summary.transfers.filter((t) => t.fromId === fam.id);
     const myCredits = summary.transfers.filter((t) => t.toId === fam.id);
     const totalDebt = myDebts.reduce((s, t) => s + t.amount, 0);
@@ -1633,7 +2080,7 @@
 
     if (totalDebt > 0.004) {
       banner.classList.add('has-debt');
-      titleHtml = `👋 ${escapeHtml(fam.name)} — Toplam <span class="tone-rose num">${formatTRYHtml(totalDebt, summary.whole)}</span> borcunuz görünüyor`;
+      titleHtml = `👋 ${escapeHtml(member.name)} (${escapeHtml(fam.name)}) — Toplam <span class="tone-rose num">${formatTRYHtml(totalDebt, summary.whole)}</span> borcunuz görünüyor`;
       subHtml = myDebts
         .map((t) => `${escapeHtml(t.toName)} (${formatTRY(t.amount, summary.whole)})`)
         .join(' · ');
@@ -1643,15 +2090,18 @@
       }
     } else if (totalCredit > 0.004) {
       banner.classList.add('is-creditor');
-      titleHtml = `💚 ${escapeHtml(fam.name)} — Toplam <span class="tone-green num">${formatTRYHtml(totalCredit, summary.whole)}</span> alacağınız bekliyor`;
+      titleHtml = `💚 ${escapeHtml(member.name)} (${escapeHtml(fam.name)}) — Toplam <span class="tone-green num">${formatTRYHtml(totalCredit, summary.whole)}</span> alacağınız bekliyor`;
       subHtml = myCredits
         .map((t) => `${escapeHtml(t.fromName)} (${formatTRY(t.amount, summary.whole)})`)
         .join(' · ');
     } else {
       banner.classList.add('is-settled');
-      titleHtml = `🎉 ${escapeHtml(fam.name)} — Güncel borcunuz yok, her şey tamam!`;
+      titleHtml = `🎉 ${escapeHtml(member.name)} (${escapeHtml(fam.name)}) — Güncel borcunuz yok, her şey tamam!`;
       subHtml = 'Tüm hesaplarınız şu an için denk görünüyor.';
     }
+
+    const isPushActive = Boolean(pushSubscription && 'Notification' in window && Notification.permission === 'granted');
+    const pushBtnHtml = `<button id="bannerPushToggleBtn" class="push-pill-btn ${isPushActive ? 'is-active' : isCloudMode ? 'needs-attention' : ''}" type="button" data-open-push-settings="1">${isPushActive ? '🔔 Bildirim Açık' : '🔔 Bildirimleri Aç'}</button>`;
 
     banner.innerHTML = `
       <div class="my-family-status-left">
@@ -1663,9 +2113,228 @@
       </div>
       <div class="my-family-status-actions">
         ${payQuickBtn}
-        <button class="btn btn-xs btn-ghost" type="button" data-clear-my-family="1" title="Farklı aile seç">Değiştir</button>
+        ${pushBtnHtml}
+        <button class="btn btn-xs btn-ghost" type="button" data-open-member-login="1" title="Farklı kişi seç">Değiştir</button>
       </div>
     `;
+  }
+
+  // ---------- Planned Birthday Celebrations (Surprise-Protected) ----------
+  function getVisibleCelebrations() {
+    if (!myMemberId) return [];
+    const list = Array.isArray(state.celebrations) ? state.celebrations : [];
+    return list.filter((c) => c && c.date && (!c.memberId || c.memberId !== myMemberId));
+  }
+
+  function renderCelebrationsCard() {
+    const listEl = document.getElementById('celebrationsList');
+    if (!listEl) return;
+
+    if (!myMemberId) {
+      listEl.innerHTML = `
+        <div class="upcoming-empty-cta">
+          <span>🤫 Planlanan kutlama günlerini görmek için önce kendi adını seç.</span>
+          <button class="btn btn-xs btn-primary" type="button" data-open-member-login="1">👤 Adımı Seç</button>
+        </div>
+      `;
+      return;
+    }
+
+    const visible = getVisibleCelebrations();
+    if (visible.length === 0) {
+      listEl.innerHTML = `
+        <div class="upcoming-empty-cta">
+          <span>🎉 Henüz yaklaşan bir kutlama günü planlanmadı. Kutlama günü belirlediğinde doğum günü sahibi hariç tüm ekibe bildirim gider!</span>
+        </div>
+      `;
+      return;
+    }
+
+    const sorted = [...visible].sort((a, b) => {
+      const da = getDaysUntilISO(a.date);
+      const db = getDaysUntilISO(b.date);
+      const aPast = da !== null && da < 0;
+      const bPast = db !== null && db < 0;
+      if (aPast !== bPast) return aPast ? 1 : -1;
+      if (!aPast) return (da ?? 999) - (db ?? 999);
+      return (db ?? -999) - (da ?? -999);
+    });
+
+    listEl.innerHTML = sorted
+      .map((cel) => {
+        const daysUntil = getDaysUntilISO(cel.date);
+        const isToday = daysUntil === 0;
+        const isTomorrow = daysUntil === 1;
+        const isPast = daysUntil !== null && daysUntil < 0;
+        const isSoon = daysUntil !== null && daysUntil >= 0 && daysUntil <= 7;
+
+        const fam = cel.familyId ? findFamilyById(cel.familyId) : null;
+        const color = fam?.color || '#D96B4A';
+        const dateFull = formatCelebrationDateFullTR(cel.date);
+        const timePart = cel.time ? ` · ⏰ Saat ${escapeHtml(cel.time)}` : '';
+
+        let badgeTxt = '';
+        if (isToday) badgeTxt = '🎉 Bugün!';
+        else if (isTomorrow) badgeTxt = '⏰ Yarın!';
+        else if (isPast) badgeTxt = `${Math.abs(daysUntil)} gün önceydi`;
+        else badgeTxt = `${daysUntil} gün kaldı`;
+
+        const surpriseTag = cel.memberId
+          ? `<span class="surprise-pill" title="Doğum günü sahibine gizlidir ve bildirim gitmez">🤫 ${escapeHtml(cel.memberName)}'a gizli</span>`
+          : `<span class="surprise-pill">✨ Grup Dışı</span>`;
+
+        const plannerMeta = cel.createdByName
+          ? `Planlayan: ${escapeHtml(cel.createdByName)} · `
+          : '';
+
+        return `
+          <div class="celebration-item ${isToday ? 'is-today' : ''} ${isPast ? 'is-past' : ''}">
+            <div class="celebration-left">
+              <div class="celebration-title-row">
+                <span class="party-dot" style="background:${escapeHtml(color)};width:9px;height:9px;border-radius:50%;flex-shrink:0;"></span>
+                <span class="celebration-name">🎂 ${escapeHtml(cel.memberName)} Kutlaması</span>
+                ${surpriseTag}
+              </div>
+              <div class="celebration-date-line">📅 ${escapeHtml(dateFull)}${timePart}</div>
+              ${cel.note ? `<div class="celebration-note-line">📍 ${escapeHtml(cel.note)}</div>` : ''}
+              <div class="celebration-meta-line">${plannerMeta}🔔 Anında + 1 gün kala (09:00) + Kutlama sabahı (09:00)</div>
+            </div>
+            <div class="celebration-right">
+              <span class="countdown-pill ${isSoon ? 'is-soon' : ''}">${badgeTxt}</span>
+              <div class="celebration-actions">
+                <button class="btn btn-xs btn-outline" type="button" data-edit-celebration="${escapeHtml(cel.id)}">Düzenle</button>
+                <button class="btn btn-xs btn-danger-ghost" type="button" data-delete-celebration="${escapeHtml(cel.id)}">Sil</button>
+              </div>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  function updateCelebrationSurpriseHint() {
+    const sel = document.getElementById('celebrationMemberSelect');
+    const extWrap = document.getElementById('celebrationExternalWrap');
+    const hintEl = document.getElementById('celebrationSurpriseHintText');
+    if (!sel || !hintEl) return;
+
+    const val = sel.value;
+    const isExternal = val === '__external__';
+    if (extWrap) extWrap.classList.toggle('hidden', !isExternal);
+
+    if (isExternal) {
+      hintEl.textContent = 'Grup dışı bir kişi olduğu için bildirimi açık olan tüm grup üyelerinin telefonuna bildirim gönderilecek.';
+      return;
+    }
+    const found = findMemberById(val);
+    const name = found ? found.member.name : 'Doğum günü sahibi';
+    hintEl.textContent = `${name} için tam sürpriz koruması aktif: ${name} telefonuna bildirim gitmeyecek ve kendi ekranında bu kutlama planını görmeyecek.`;
+  }
+
+  function openCelebrationModal(opts = {}) {
+    if (!myMemberId) {
+      openMemberLoginModal(false);
+      showToast('Önce kendi adını seç, ardından kutlama günü belirleyebilirsin.');
+      return;
+    }
+
+    const idInput = document.getElementById('celebrationIdInput');
+    const titleEl = document.getElementById('celebrationModalTitle');
+    const memberSel = document.getElementById('celebrationMemberSelect');
+    const extInput = document.getElementById('celebrationExternalInput');
+    const dateInput = document.getElementById('celebrationDateInput');
+    const timeInput = document.getElementById('celebrationTimeInput');
+    const noteInput = document.getElementById('celebrationNoteInput');
+    const errBox = document.getElementById('celebrationFormError');
+    if (!memberSel) return;
+
+    errBox.classList.add('hidden');
+    errBox.textContent = '';
+
+    const editing = opts.celebrationId
+      ? (state.celebrations || []).find((c) => c.id === opts.celebrationId)
+      : null;
+
+    const optionsHtml = [];
+    state.families.forEach((fam) => {
+      const eligibleMembers = (fam.members || []).filter((m) => m.id !== myMemberId);
+      if (eligibleMembers.length === 0) return;
+      optionsHtml.push(`<optgroup label="${escapeHtml(fam.name)}">`);
+      eligibleMembers.forEach((m) => {
+        optionsHtml.push(`<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)}</option>`);
+      });
+      optionsHtml.push('</optgroup>');
+    });
+    optionsHtml.push('<option value="__external__">✨ Grup Dışı Kişi...</option>');
+    memberSel.innerHTML = optionsHtml.join('');
+
+    if (editing) {
+      titleEl.textContent = '✏️ Kutlama Planını Düzenle';
+      idInput.value = editing.id;
+      if (editing.memberId) {
+        memberSel.value = editing.memberId;
+        extInput.value = '';
+      } else {
+        memberSel.value = '__external__';
+        extInput.value = editing.memberName || '';
+      }
+      dateInput.value = editing.date || todayISO();
+      timeInput.value = editing.time || '';
+      noteInput.value = editing.note || '';
+    } else {
+      titleEl.textContent = '🎉 Kutlama Günü Belirle';
+      idInput.value = '';
+      if (opts.memberId && opts.memberId !== myMemberId) {
+        memberSel.value = opts.memberId;
+      }
+      extInput.value = '';
+      dateInput.value = opts.date || todayISO();
+      timeInput.value = '';
+      noteInput.value = '';
+    }
+
+    updateCelebrationSurpriseHint();
+    openModal('celebrationModal');
+  }
+
+  async function deleteCelebrationById(celId) {
+    const cel = (state.celebrations || []).find((c) => c.id === celId);
+    if (!cel) return;
+    if (!confirm(`${cel.memberName} için planlanan kutlama günü (${formatDateTR(cel.date)}) silinsin mi?`)) {
+      return;
+    }
+
+    if (isCloudMode && !isPreviewReadonly) {
+      try {
+        const headers = { 'Content-Type': 'application/json' };
+        if (myMemberId) headers['X-Member-Id'] = myMemberId;
+        const res = await fetch('/api/kumbara/celebration', {
+          method: 'DELETE',
+          headers,
+          body: JSON.stringify({ celebrationId: celId })
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json.ok) {
+          showToast(json.error || 'Kutlama planı silinemedi.', 3400);
+          return;
+        }
+        if (json.data) {
+          state = normalizeState(json.data);
+        } else {
+          state.celebrations = (state.celebrations || []).filter((c) => c.id !== celId);
+        }
+        cloudUpdatedAt = json.updatedAt || new Date().toISOString();
+        renderAll();
+        showToast('Kutlama planı silindi.');
+      } catch (_) {
+        showToast('Bağlantı hatası: kutlama planı silinemedi.');
+      }
+    } else {
+      state.celebrations = (state.celebrations || []).filter((c) => c.id !== celId);
+      saveState();
+      renderAll();
+      showToast('Kutlama planı silindi.');
+    }
   }
 
   function renderUpcomingBirthdays() {
@@ -1705,10 +2374,16 @@
           : `En yakın: ${first.member.name} (${first.label} · ${first.daysUntil} gün kaldı)`;
     }
 
+    const visibleCelebrations = getVisibleCelebrations();
+
     listEl.innerHTML = nextItems
       .map((item) => {
         const isToday = item.daysUntil === 0;
         const isSoon = item.daysUntil <= 14;
+        const isSelf = Boolean(myMemberId && item.member.id === myMemberId);
+        const plannedCel = !isSelf
+          ? visibleCelebrations.find((c) => c.memberId === item.member.id && (getDaysUntilISO(c.date) ?? -1) >= 0)
+          : null;
         const badgeTxt = isToday
           ? '🎉 Bugün!'
           : item.daysUntil === 1
@@ -1716,6 +2391,9 @@
           : `${item.daysUntil} gün kaldı`;
         const openEventBtn = !ro
           ? `<button class="btn btn-xs btn-outline" type="button" data-create-bday-member="${escapeHtml(item.member.id)}" data-create-bday-iso="${escapeHtml(item.nextIso)}" title="${escapeHtml(item.member.name)} için yeni kumbara aç">+ Kumbara Aç</button>`
+          : '';
+        const planCelBtn = !isSelf
+          ? `<button class="btn btn-xs btn-ghost" type="button" data-plan-cel-member="${escapeHtml(item.member.id)}" data-plan-cel-iso="${escapeHtml(item.nextIso)}" title="${escapeHtml(item.member.name)} için kutlama günü belirle">${plannedCel ? `🎉 ${escapeHtml(formatCelebrationDateShortTR(plannedCel.date))}` : '🎉 Kutlama Planla'}</button>`
           : '';
         return `
           <div class="upcoming-item ${isToday ? 'is-today' : ''}">
@@ -1728,6 +2406,7 @@
             </div>
             <div class="upcoming-right">
               <span class="countdown-pill ${isSoon ? 'is-soon' : ''}">${badgeTxt}</span>
+              ${planCelBtn}
               ${openEventBtn}
             </div>
           </div>
@@ -1897,7 +2576,8 @@
     lastOverviewComplete = summary.isAllComplete;
     lastFlashKey = null;
 
-    // Upcoming Birthdays Countdown Card
+    // Planned Birthday Celebrations & Upcoming Birthdays Countdown Card
+    renderCelebrationsCard();
     renderUpcomingBirthdays();
 
     // Sync Year & Archive Status Filters
@@ -3765,30 +4445,48 @@
       });
     }
 
-    // Personal "My Family" Selector (Sidebar + Overview Banner)
-    const myFamilySelect = document.getElementById('myFamilySelect');
-    if (myFamilySelect) {
-      myFamilySelect.addEventListener('change', (e) => {
-        setMyFamilyPreference(e.target.value);
-        const fam = findFamilyById(e.target.value);
-        showToast(fam ? `👤 "${fam.name}" seçildi — kendi durumunuz öne çıkarıldı.` : 'Kişisel aile seçimi temizlendi.');
+    // Personal Individual Member Selector (Sidebar + Overview Banner + Welcome Login Modal)
+    const myMemberSelect = document.getElementById('myMemberSelect');
+    if (myMemberSelect) {
+      myMemberSelect.addEventListener('change', (e) => {
+        const nextId = e.target.value;
+        setMyMemberPreference(nextId);
+        const found = nextId ? findMemberById(nextId) : null;
+        showToast(found ? `👤 Hoş geldin ${found.member.name}! (${found.family.name})` : 'Kişi seçimi temizlendi.');
+      });
+    }
+
+    const memberLoginGrid = document.getElementById('memberLoginGrid');
+    if (memberLoginGrid) {
+      memberLoginGrid.addEventListener('click', (e) => {
+        const chip = e.target.closest('[data-login-member]');
+        if (!chip) return;
+        const mId = chip.dataset.loginMember;
+        setMyMemberPreference(mId);
+        closeModal('memberLoginModal');
+        const found = findMemberById(mId);
+        if (found) {
+          showToast(`👋 Hoş geldin ${found.member.name}! (${found.family.name}) — bu cihazda hatırlandı.`, 3200);
+        }
+      });
+    }
+
+    const memberLoginBackdrop = document.getElementById('memberLoginBackdrop');
+    if (memberLoginBackdrop) {
+      memberLoginBackdrop.addEventListener('click', () => {
+        if (myMemberId) closeModal('memberLoginModal');
       });
     }
 
     const myFamilyBanner = document.getElementById('myFamilyBanner');
     if (myFamilyBanner) {
       myFamilyBanner.addEventListener('click', (e) => {
-        const pickBtn = e.target.closest('[data-pick-my-family]');
-        if (pickBtn) {
-          const fId = pickBtn.dataset.pickMyFamily;
-          setMyFamilyPreference(fId);
-          const fam = findFamilyById(fId);
-          if (fam) showToast(`👤 "${fam.name}" seçildi — bu cihazda hatırlanacak.`);
+        if (e.target.closest('[data-open-member-login]')) {
+          openMemberLoginModal(true);
           return;
         }
-        const clearBtn = e.target.closest('[data-clear-my-family]');
-        if (clearBtn) {
-          setMyFamilyPreference('');
+        if (e.target.closest('[data-open-push-settings]')) {
+          openPushSettingsModal();
           return;
         }
         const quickPay = e.target.closest('[data-my-quick-pay-from]');
@@ -3799,6 +4497,158 @@
             toId: quickPay.dataset.myQuickPayTo,
             maxAmount: parseFloat(quickPay.dataset.myQuickPayMax) || 0
           });
+        }
+      });
+    }
+
+    // Push Notifications Modal & Sidebar Button
+    const sidebarPushBtn = document.getElementById('sidebarPushBtn');
+    if (sidebarPushBtn) {
+      sidebarPushBtn.addEventListener('click', () => {
+        closeMobileSidebar();
+        openPushSettingsModal();
+      });
+    }
+    const pushEnableBtn = document.getElementById('pushEnableBtn');
+    if (pushEnableBtn) pushEnableBtn.addEventListener('click', enablePushNotifications);
+    const pushDisableBtn = document.getElementById('pushDisableBtn');
+    if (pushDisableBtn) pushDisableBtn.addEventListener('click', disablePushNotifications);
+    const pushTestBtn = document.getElementById('pushTestBtn');
+    if (pushTestBtn) pushTestBtn.addEventListener('click', sendTestPushNotification);
+
+    // Celebrations Card & Modal Events
+    const openCelBtn = document.getElementById('openCelebrationModalBtn');
+    if (openCelBtn) {
+      openCelBtn.addEventListener('click', () => openCelebrationModal({}));
+    }
+
+    const celListEl = document.getElementById('celebrationsList');
+    if (celListEl) {
+      celListEl.addEventListener('click', (e) => {
+        if (e.target.closest('[data-open-member-login]')) {
+          openMemberLoginModal(true);
+          return;
+        }
+        const editBtn = e.target.closest('[data-edit-celebration]');
+        if (editBtn) {
+          openCelebrationModal({ celebrationId: editBtn.dataset.editCelebration });
+          return;
+        }
+        const delBtn = e.target.closest('[data-delete-celebration]');
+        if (delBtn) {
+          deleteCelebrationById(delBtn.dataset.deleteCelebration);
+        }
+      });
+    }
+
+    const celMemberSel = document.getElementById('celebrationMemberSelect');
+    if (celMemberSel) {
+      celMemberSel.addEventListener('change', updateCelebrationSurpriseHint);
+    }
+
+    const celForm = document.getElementById('celebrationForm');
+    if (celForm) {
+      celForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const errBox = document.getElementById('celebrationFormError');
+        const submitBtn = document.getElementById('celebrationSubmitBtn');
+        errBox.classList.add('hidden');
+        errBox.textContent = '';
+
+        const celId = document.getElementById('celebrationIdInput').value.trim();
+        const rawVal = document.getElementById('celebrationMemberSelect').value;
+        const isExternal = rawVal === '__external__';
+        const memberId = isExternal ? '' : rawVal;
+        const found = memberId ? findMemberById(memberId) : null;
+        const memberName = isExternal
+          ? document.getElementById('celebrationExternalInput').value.trim()
+          : found
+          ? found.member.name
+          : '';
+        const familyId = found ? found.family.id : '';
+        const date = document.getElementById('celebrationDateInput').value.trim();
+        const time = document.getElementById('celebrationTimeInput').value.trim();
+        const note = document.getElementById('celebrationNoteInput').value.trim();
+
+        if (!memberName) {
+          errBox.textContent = 'Lütfen kimin doğum günü kutlanacağını girin.';
+          errBox.classList.remove('hidden');
+          return;
+        }
+        if (!date) {
+          errBox.textContent = 'Lütfen bir kutlama tarihi seçin.';
+          errBox.classList.remove('hidden');
+          return;
+        }
+
+        const creator = myMemberId ? findMemberById(myMemberId) : null;
+        const payload = {
+          id: celId || undefined,
+          memberId,
+          memberName,
+          familyId,
+          date,
+          time,
+          note,
+          createdByMemberId: myMemberId || '',
+          createdByName: creator ? creator.member.name : ''
+        };
+
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Kaydediliyor...';
+
+        try {
+          if (isCloudMode && !isPreviewReadonly) {
+            const headers = { 'Content-Type': 'application/json' };
+            if (myMemberId) headers['X-Member-Id'] = myMemberId;
+            const res = await fetch('/api/kumbara/celebration', {
+              method: 'POST',
+              headers,
+              body: JSON.stringify(payload)
+            });
+            const json = await res.json().catch(() => ({}));
+            if (!res.ok || !json.ok) {
+              errBox.textContent = json.error || 'Kutlama günü kaydedilemedi.';
+              errBox.classList.remove('hidden');
+              return;
+            }
+            if (json.data) {
+              state = normalizeState(json.data);
+            }
+            cloudUpdatedAt = json.updatedAt || new Date().toISOString();
+            closeModal('celebrationModal');
+            renderAll();
+            launchConfetti(false);
+
+            const sentCount = json.pushStats?.sent || 0;
+            const excludedNote = memberId ? ` (${memberName} hariç 🤫)` : '';
+            if (sentCount > 0) {
+              showToast(`🎉 ${memberName} kutlama günü kaydedildi! ${sentCount} telefona bildirim gönderildi${excludedNote}`, 4200);
+            } else {
+              showToast(`🎉 ${memberName} kutlama günü kaydedildi! Bildirimi açık telefonlara otomatik düşecek${excludedNote}`, 4000);
+            }
+          } else {
+            state.celebrations = Array.isArray(state.celebrations) ? state.celebrations : [];
+            const localRec = {
+              ...payload,
+              id: celId || uid('cel'),
+              createdAt: Date.now()
+            };
+            const idx = state.celebrations.findIndex((c) => c.id === localRec.id);
+            if (idx >= 0) state.celebrations[idx] = localRec;
+            else state.celebrations.unshift(localRec);
+            saveState();
+            closeModal('celebrationModal');
+            renderAll();
+            launchConfetti(false);
+            showToast(`🎉 ${memberName} için kutlama günü kaydedildi!`);
+          }
+        } catch (_) {
+          errBox.textContent = 'Bağlantı hatası: kutlama günü kaydedilemedi.';
+          errBox.classList.remove('hidden');
+        } finally {
+          submitBtn.disabled = false;
+          submitBtn.textContent = '🎉 Kaydet & Bildir';
         }
       });
     }
@@ -3818,6 +4668,19 @@
         if (e.target.closest('[data-open-family-dates]')) {
           renderFamiliesPoolModal();
           openModal('familiesModal');
+          return;
+        }
+        const planBtn = e.target.closest('[data-plan-cel-member]');
+        if (planBtn) {
+          const mId = planBtn.dataset.planCelMember;
+          const existingCel = getVisibleCelebrations().find(
+            (c) => c.memberId === mId && (getDaysUntilISO(c.date) ?? -1) >= 0
+          );
+          if (existingCel) {
+            openCelebrationModal({ celebrationId: existingCel.id });
+          } else {
+            openCelebrationModal({ memberId: mId, date: planBtn.dataset.planCelIso });
+          }
           return;
         }
         const createBtn = e.target.closest('[data-create-bday-member]');
@@ -4411,6 +5274,9 @@
             if (isAdminAuthenticated && adminPin) {
               headers['X-Admin-Pin'] = adminPin;
             }
+            if (myMemberId) {
+              headers['X-Member-Id'] = myMemberId;
+            }
             const res = await fetch('/api/kumbara/settlement', {
               method: 'POST',
               headers,
@@ -4487,6 +5353,9 @@
             const headers = { 'Content-Type': 'application/json' };
             if (isAdminAuthenticated && adminPin) {
               headers['X-Admin-Pin'] = adminPin;
+            }
+            if (myMemberId) {
+              headers['X-Member-Id'] = myMemberId;
             }
             const res = await fetch('/api/kumbara/settlement', {
               method: 'DELETE',
@@ -4781,7 +5650,8 @@
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        ['familiesModal', 'cardModal', 'backupModal', 'adminLoginModal', 'paymentEntryModal', 'allPaymentsModal'].forEach(closeModal);
+        ['familiesModal', 'cardModal', 'backupModal', 'adminLoginModal', 'paymentEntryModal', 'allPaymentsModal', 'celebrationModal', 'pushSettingsModal'].forEach(closeModal);
+        if (myMemberId) closeModal('memberLoginModal');
       }
     });
     // Auto Silent Cloud Sync when returning to PWA/Tab on Mobile or Desktop
@@ -4799,10 +5669,20 @@
   document.documentElement.setAttribute('data-theme', 'dark');
   initFloatingGhosts();
   initGhostsPreference();
-  initMyFamilyPreference();
+  initMyMemberPreference();
   loadState();
+  syncDerivedFamilyFromMember();
   bindEvents();
   renderAll();
   triggerCardEntrance();
-  refreshFromCloud(false);
+  if (!myMemberId && !isSharedLinkMode && window.location.protocol === 'file:') {
+    hasShownInitialMemberPrompt = true;
+    openMemberLoginModal(false);
+  }
+  refreshFromCloud(false).then((ok) => {
+    if (!ok && !myMemberId && !isSharedLinkMode && !hasShownInitialMemberPrompt) {
+      hasShownInitialMemberPrompt = true;
+      openMemberLoginModal(false);
+    }
+  });
 })();

@@ -1,7 +1,16 @@
-import { getStore } from "@netlify/blobs";
 import { createHash, timingSafeEqual } from "node:crypto";
-
-const STORE_KEY = "kumbara-state-v1";
+import {
+  STORE_KEY,
+  openStore,
+  getVapidConfig,
+  hashEndpoint,
+  getSubscriptionsMap,
+  saveSubscriptionsMap,
+  formatCelebrationDateTR,
+  filterStateForViewer,
+  sendSinglePush,
+  sendPushExcludingMember
+} from "./_lib/push-utils.mjs";
 
 function jsonResponse(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -31,15 +40,27 @@ function verifyPin(providedPin) {
   return { configured: true, valid: timingSafeEqual(a, b) };
 }
 
-function openStore(context) {
-  const isProd = !context?.deploy?.context || context.deploy.context === "production";
-  const storeName = isProd ? "oculer-kumbara" : "oculer-kumbara-preview";
-  return getStore({ name: storeName, consistency: "strong" });
+function getViewerMemberId(req, url) {
+  return String(
+    req.headers.get("x-member-id") || url.searchParams.get("memberId") || ""
+  ).trim();
+}
+
+function findMemberInFamilies(families, memberId) {
+  for (const fam of families || []) {
+    for (const m of fam.members || []) {
+      if (m.id === memberId) {
+        return { member: m, family: fam };
+      }
+    }
+  }
+  return null;
 }
 
 export default async (req, context) => {
   const url = new URL(req.url);
   const path = url.pathname.replace(/\/+$/, "");
+  const viewerMemberId = getViewerMemberId(req, url);
 
   // POST /api/kumbara/auth — verify admin PIN
   if (path === "/api/kumbara/auth") {
@@ -64,6 +85,315 @@ export default async (req, context) => {
       return jsonResponse({ ok: false, error: "Yönetici PIN kodu hatalı." }, 401);
     }
     return jsonResponse({ ok: true });
+  }
+
+  // GET /api/kumbara/push/config — public VAPID key for browser push subscription
+  if (path === "/api/kumbara/push/config") {
+    if (req.method !== "GET") {
+      return jsonResponse({ ok: false, error: "Method not allowed" }, 405);
+    }
+    const vapid = getVapidConfig();
+    return jsonResponse({
+      ok: true,
+      configured: vapid.configured,
+      publicKey: vapid.publicKey || ""
+    });
+  }
+
+  // GET /api/kumbara/push/status — how many members have notifications active
+  if (path === "/api/kumbara/push/status") {
+    if (req.method !== "GET") {
+      return jsonResponse({ ok: false, error: "Method not allowed" }, 405);
+    }
+    try {
+      const store = openStore(context);
+      const subsMap = await getSubscriptionsMap(store);
+      const records = Object.values(subsMap).filter((r) => r && r.subscription?.endpoint && r.memberId);
+      const uniqueMemberIds = Array.from(new Set(records.map((r) => r.memberId)));
+      const endpoint = url.searchParams.get("endpoint") || "";
+      const existing = endpoint ? subsMap[hashEndpoint(endpoint)] : null;
+      return jsonResponse({
+        ok: true,
+        subscribed: Boolean(existing),
+        memberId: existing?.memberId || "",
+        activeDevicesCount: records.length,
+        subscribedMemberIds: uniqueMemberIds
+      });
+    } catch (err) {
+      console.error("Push status error:", err);
+      return jsonResponse({ ok: false, error: "Bildirim durumu okunamadı." }, 500);
+    }
+  }
+
+  // POST / DELETE /api/kumbara/push/subscribe — register/update/remove a device push subscription
+  if (path === "/api/kumbara/push/subscribe") {
+    if (req.method !== "POST" && req.method !== "DELETE") {
+      return jsonResponse({ ok: false, error: "Method not allowed" }, 405);
+    }
+    let body = null;
+    try {
+      body = await req.json();
+    } catch {
+      return jsonResponse({ ok: false, error: "Geçersiz istek." }, 400);
+    }
+
+    try {
+      const store = openStore(context);
+      const subsMap = await getSubscriptionsMap(store);
+
+      if (req.method === "DELETE") {
+        const endpoint = String(body?.endpoint || "").trim();
+        if (!endpoint) {
+          return jsonResponse({ ok: false, error: "Abonelik adresi eksik." }, 400);
+        }
+        const key = hashEndpoint(endpoint);
+        if (subsMap[key]) {
+          delete subsMap[key];
+          await saveSubscriptionsMap(store, subsMap);
+        }
+        const uniqueMemberIds = Array.from(
+          new Set(Object.values(subsMap).filter((r) => r && r.memberId).map((r) => r.memberId))
+        );
+        return jsonResponse({ ok: true, subscribedMemberIds: uniqueMemberIds });
+      }
+
+      const memberId = String(body?.memberId || "").trim();
+      const memberName = String(body?.memberName || "").trim().slice(0, 80);
+      const familyId = String(body?.familyId || "").trim().slice(0, 80);
+      const subscription = body?.subscription;
+
+      if (
+        !memberId ||
+        !subscription ||
+        typeof subscription.endpoint !== "string" ||
+        !subscription.endpoint.startsWith("https://") ||
+        !subscription.keys?.p256dh ||
+        !subscription.keys?.auth
+      ) {
+        return jsonResponse({ ok: false, error: "Geçersiz kişi veya bildirim aboneliği." }, 400);
+      }
+
+      const key = hashEndpoint(subscription.endpoint);
+      subsMap[key] = {
+        id: key,
+        memberId,
+        memberName,
+        familyId,
+        subscription: {
+          endpoint: subscription.endpoint,
+          expirationTime: subscription.expirationTime ?? null,
+          keys: {
+            p256dh: String(subscription.keys.p256dh),
+            auth: String(subscription.keys.auth)
+          }
+        },
+        updatedAt: new Date().toISOString()
+      };
+
+      await saveSubscriptionsMap(store, subsMap);
+      const uniqueMemberIds = Array.from(
+        new Set(Object.values(subsMap).filter((r) => r && r.memberId).map((r) => r.memberId))
+      );
+      return jsonResponse({
+        ok: true,
+        subscribedMemberIds: uniqueMemberIds,
+        activeDevicesCount: Object.keys(subsMap).length
+      });
+    } catch (err) {
+      console.error("Push subscribe error:", err);
+      return jsonResponse({ ok: false, error: "Bildirim aboneliği kaydedilemedi." }, 500);
+    }
+  }
+
+  // POST /api/kumbara/push/test — send a test notification ONLY to the caller's own device
+  if (path === "/api/kumbara/push/test") {
+    if (req.method !== "POST") {
+      return jsonResponse({ ok: false, error: "Method not allowed" }, 405);
+    }
+    let body = null;
+    try {
+      body = await req.json();
+    } catch {
+      return jsonResponse({ ok: false, error: "Geçersiz istek." }, 400);
+    }
+
+    const endpoint = String(body?.endpoint || "").trim();
+    if (!endpoint) {
+      return jsonResponse({ ok: false, error: "Bu cihazın bildirim aboneliği bulunamadı." }, 400);
+    }
+
+    try {
+      const store = openStore(context);
+      const subsMap = await getSubscriptionsMap(store);
+      const key = hashEndpoint(endpoint);
+      const record = subsMap[key];
+      if (!record || !record.subscription) {
+        return jsonResponse({ ok: false, error: "Önce bu cihazda bildirimleri açmalısınız." }, 404);
+      }
+
+      const who = record.memberName ? `${record.memberName}, ` : "";
+      await sendSinglePush(record.subscription, {
+        title: "👻 Öcüler Kumbara — Bildirimler Aktif!",
+        body: `${who}doğum günü kutlama hatırlatmaları artık bu telefona düşecek. (Kendi doğum günün sürpriz kalır 🤫)`,
+        url: "/",
+        tag: "oculer-push-test",
+        icon: "/icon-192.png",
+        badge: "/icon-192.png"
+      });
+      return jsonResponse({ ok: true });
+    } catch (err) {
+      console.error("Push test error:", err?.statusCode, err?.message || err);
+      if (err?.statusCode === 404 || err?.statusCode === 410) {
+        try {
+          const store = openStore(context);
+          const subsMap = await getSubscriptionsMap(store);
+          delete subsMap[hashEndpoint(endpoint)];
+          await saveSubscriptionsMap(store, subsMap);
+        } catch (_) {}
+        return jsonResponse(
+          { ok: false, error: "Bildirim aboneliğinin süresi dolmuş, lütfen tekrar açın." },
+          410
+        );
+      }
+      return jsonResponse({ ok: false, error: "Test bildirimi gönderilemedi." }, 500);
+    }
+  }
+
+  // POST / DELETE /api/kumbara/celebration — create, update or delete a birthday celebration plan (open to all group members)
+  if (path === "/api/kumbara/celebration") {
+    if (req.method !== "POST" && req.method !== "DELETE") {
+      return jsonResponse({ ok: false, error: "Method not allowed" }, 405);
+    }
+
+    let body = null;
+    try {
+      body = await req.json();
+    } catch {
+      return jsonResponse({ ok: false, error: "Geçersiz istek." }, 400);
+    }
+
+    try {
+      const store = openStore(context);
+      const current = await store.get(STORE_KEY, { type: "json" });
+      if (!current || !Array.isArray(current.events)) {
+        return jsonResponse({ ok: false, error: "Henüz kayıtlı kumbara verisi yok." }, 404);
+      }
+
+      current.celebrations = Array.isArray(current.celebrations) ? current.celebrations : [];
+
+      if (req.method === "DELETE") {
+        const celId = String(body?.celebrationId || "").trim();
+        if (!celId) {
+          return jsonResponse({ ok: false, error: "Silinecek kutlama ID eksik." }, 400);
+        }
+        const beforeLen = current.celebrations.length;
+        current.celebrations = current.celebrations.filter((c) => c.id !== celId);
+        if (current.celebrations.length === beforeLen) {
+          return jsonResponse({ ok: false, error: "Kutlama kaydı bulunamadı." }, 404);
+        }
+        current.updatedAt = new Date().toISOString();
+        await store.setJSON(STORE_KEY, current);
+        return jsonResponse({
+          ok: true,
+          updatedAt: current.updatedAt,
+          data: filterStateForViewer(current, viewerMemberId)
+        });
+      }
+
+      const celId = String(body?.id || "").trim();
+      const memberId = String(body?.memberId || "").trim();
+      const date = String(body?.date || "").trim();
+      const time = String(body?.time || "").trim().slice(0, 5);
+      const note = String(body?.note || "").trim().slice(0, 140);
+      const createdByMemberId = String(body?.createdByMemberId || viewerMemberId || "").trim();
+      const createdByName = String(body?.createdByName || "").trim().slice(0, 60);
+
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        return jsonResponse({ ok: false, error: "Geçerli bir kutlama tarihi seçin." }, 400);
+      }
+      if (time && !/^\d{2}:\d{2}$/.test(time)) {
+        return jsonResponse({ ok: false, error: "Geçerli bir saat formatı girin (SS:DD)." }, 400);
+      }
+
+      let memberName = String(body?.memberName || "").trim().slice(0, 80);
+      let familyId = String(body?.familyId || "").trim();
+
+      if (memberId) {
+        const found = findMemberInFamilies(current.families, memberId);
+        if (found) {
+          memberName = found.member.name;
+          familyId = found.family.id;
+        }
+      }
+
+      if (!memberName) {
+        return jsonResponse({ ok: false, error: "Kimin doğum günü kutlanacağını seçin." }, 400);
+      }
+
+      const nowIso = new Date().toISOString();
+      const existingIdx = celId
+        ? current.celebrations.findIndex((c) => c.id === celId)
+        : -1;
+      const isUpdate = existingIdx >= 0;
+      const prev = isUpdate ? current.celebrations[existingIdx] : null;
+      const dateChanged = !prev || prev.date !== date;
+
+      const record = {
+        id: isUpdate
+          ? prev.id
+          : `cel-${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36).slice(-4)}`,
+        memberId,
+        memberName,
+        familyId,
+        date,
+        time,
+        note,
+        createdByMemberId: prev?.createdByMemberId || createdByMemberId,
+        createdByName: prev?.createdByName || createdByName,
+        updatedByName: createdByName || prev?.updatedByName || "",
+        sentReminders: dateChanged
+          ? { created: nowIso }
+          : { ...(prev.sentReminders || {}), created: nowIso },
+        createdAt: prev?.createdAt || Date.now(),
+        updatedAt: nowIso
+      };
+
+      if (isUpdate) {
+        current.celebrations[existingIdx] = record;
+      } else {
+        current.celebrations.unshift(record);
+      }
+
+      current.celebrations.sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
+      current.updatedAt = nowIso;
+      await store.setJSON(STORE_KEY, current);
+
+      const dateLabel = formatCelebrationDateTR(record.date);
+      const timePart = record.time ? ` · Saat ${record.time}` : "";
+      const notePart = record.note ? ` — ${record.note}` : "";
+      const surprisePart = record.memberId ? ` 🤫` : "";
+
+      const pushStats = await sendPushExcludingMember(store, {
+        excludeMemberId: record.memberId || "",
+        title: isUpdate
+          ? `🎉 ${record.memberName} Kutlama Planı Güncellendi!`
+          : `🎂 ${record.memberName} için Kutlama Günü Belirlendi!`,
+        body: `${dateLabel}${timePart}${notePart}${surprisePart}`,
+        url: "/#celebrations",
+        tag: `celebration-${record.id}-plan`
+      });
+
+      return jsonResponse({
+        ok: true,
+        celebration: record,
+        pushStats,
+        updatedAt: current.updatedAt,
+        data: filterStateForViewer(current, viewerMemberId)
+      });
+    } catch (err) {
+      console.error("Celebration save error:", err);
+      return jsonResponse({ ok: false, error: "Kutlama günü kaydedilemedi." }, 500);
+    }
   }
 
   // PATCH /api/kumbara/pay — group members can toggle ONLY payment status (no amounts/settings)
@@ -113,7 +443,11 @@ export default async (req, context) => {
 
       current.updatedAt = new Date().toISOString();
       await store.setJSON(STORE_KEY, current);
-      return jsonResponse({ ok: true, updatedAt: current.updatedAt, data: current });
+      return jsonResponse({
+        ok: true,
+        updatedAt: current.updatedAt,
+        data: filterStateForViewer(current, viewerMemberId)
+      });
     } catch (err) {
       console.error("Blobs payment toggle error:", err);
       return jsonResponse({ ok: false, error: "Ödeme durumu kaydedilemedi." }, 500);
@@ -181,7 +515,12 @@ export default async (req, context) => {
         current.settlementPayments.unshift(entry);
         current.updatedAt = new Date().toISOString();
         await store.setJSON(STORE_KEY, current);
-        return jsonResponse({ ok: true, entry, updatedAt: current.updatedAt, data: current });
+        return jsonResponse({
+          ok: true,
+          entry,
+          updatedAt: current.updatedAt,
+          data: filterStateForViewer(current, viewerMemberId)
+        });
       }
 
       // DELETE — undo a payment by id (ADMIN ONLY for all current & future users)
@@ -204,14 +543,18 @@ export default async (req, context) => {
 
       current.updatedAt = new Date().toISOString();
       await store.setJSON(STORE_KEY, current);
-      return jsonResponse({ ok: true, updatedAt: current.updatedAt, data: current });
+      return jsonResponse({
+        ok: true,
+        updatedAt: current.updatedAt,
+        data: filterStateForViewer(current, viewerMemberId)
+      });
     } catch (err) {
       console.error("Blobs settlement payment error:", err);
       return jsonResponse({ ok: false, error: "Ödeme işlemi kaydedilemedi." }, 500);
     }
   }
 
-  // GET /api/kumbara — public read-only live state
+  // GET /api/kumbara — public read-only live state (with viewer-aware surprise filtering)
   if (req.method === "GET") {
     try {
       const store = openStore(context);
@@ -219,7 +562,7 @@ export default async (req, context) => {
       return jsonResponse({
         ok: true,
         initialized: Boolean(data),
-        data: data || null
+        data: data ? filterStateForViewer(data, viewerMemberId) : null
       });
     } catch (err) {
       console.error("Blobs read error:", err);
@@ -227,7 +570,7 @@ export default async (req, context) => {
     }
   }
 
-  // PUT /api/kumbara — admin-authenticated live save
+  // PUT /api/kumbara — admin-authenticated live save (always preserves server-side celebrations!)
   if (req.method === "PUT") {
     const providedPin = req.headers.get("x-admin-pin") || "";
     const check = verifyPin(providedPin);
@@ -257,17 +600,28 @@ export default async (req, context) => {
       return jsonResponse({ ok: false, error: "Eksik veya hatalı kumbara verisi." }, 400);
     }
 
-    const payload = {
-      families: body.families,
-      events: body.events,
-      activeEventId: body.activeEventId || body.events[0].id,
-      settlementPayments: Array.isArray(body.settlementPayments) ? body.settlementPayments : [],
-      lockOverviewPayments: Boolean(body.lockOverviewPayments),
-      updatedAt: new Date().toISOString()
-    };
-
     try {
       const store = openStore(context);
+      // Preserve server-stored celebrations so even if the admin IS a surprise celebrant
+      // (whose celebration was filtered out from their GET response), saving admin edits
+      // will NEVER erase any planned surprise celebration!
+      const existing = await store.get(STORE_KEY, { type: "json" }).catch(() => null);
+      const preservedCelebrations = Array.isArray(existing?.celebrations)
+        ? existing.celebrations
+        : Array.isArray(body.celebrations)
+        ? body.celebrations
+        : [];
+
+      const payload = {
+        families: body.families,
+        events: body.events,
+        activeEventId: body.activeEventId || body.events[0].id,
+        settlementPayments: Array.isArray(body.settlementPayments) ? body.settlementPayments : [],
+        lockOverviewPayments: Boolean(body.lockOverviewPayments),
+        celebrations: preservedCelebrations,
+        updatedAt: new Date().toISOString()
+      };
+
       await store.setJSON(STORE_KEY, payload);
       return jsonResponse({ ok: true, updatedAt: payload.updatedAt });
     } catch (err) {
@@ -280,5 +634,15 @@ export default async (req, context) => {
 };
 
 export const config = {
-  path: ["/api/kumbara", "/api/kumbara/auth", "/api/kumbara/pay", "/api/kumbara/settlement"]
+  path: [
+    "/api/kumbara",
+    "/api/kumbara/auth",
+    "/api/kumbara/pay",
+    "/api/kumbara/settlement",
+    "/api/kumbara/celebration",
+    "/api/kumbara/push/config",
+    "/api/kumbara/push/subscribe",
+    "/api/kumbara/push/status",
+    "/api/kumbara/push/test"
+  ]
 };
