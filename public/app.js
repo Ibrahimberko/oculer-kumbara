@@ -1765,9 +1765,9 @@
       if (Array.isArray(json.subscribedMemberIds)) {
         pushSubscribedMemberIds = json.subscribedMemberIds;
       }
-      return true;
+      return { ok: true, catchupSent: Number(json.catchupSent) || 0 };
     }
-    return false;
+    return { ok: false, catchupSent: 0 };
   }
 
   async function refreshPushStatus() {
@@ -1977,14 +1977,18 @@
       }
 
       pushSubscription = sub;
-      const saved = await syncPushSubscriptionWithServer(sub);
-      if (!saved) {
+      const result = await syncPushSubscriptionWithServer(sub);
+      if (!result || !result.ok) {
         showToast('Bildirim aboneliği sunucuya kaydedilemedi, tekrar deneyin.', 3600);
         return;
       }
 
       updatePushUI();
-      showToast('🔔 Bildirimler açıldı! İstersen hemen test bildirimi gönderebilirsin.', 3600);
+      if (result.catchupSent > 0) {
+        showToast(`🔔 Bildirimler açıldı ve planlı ${result.catchupSent} kutlama bildirimi telefonuna gönderildi!`, 4200);
+      } else {
+        showToast('🔔 Bildirimler açıldı! İstersen hemen test bildirimi gönderebilirsin.', 3600);
+      }
     } catch (err) {
       console.error('Enable push error:', err);
       showToast('Bildirimler açılamadı: ' + (err?.message || 'Lütfen tekrar deneyin.'), 3800);

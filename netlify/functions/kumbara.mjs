@@ -6,6 +6,8 @@ import {
   hashEndpoint,
   getSubscriptionsMap,
   saveSubscriptionsMap,
+  getIstanbulTodayISO,
+  diffDaysISO,
   formatCelebrationDateTR,
   filterStateForViewer,
   sendSinglePush,
@@ -174,30 +176,106 @@ export default async (req, context) => {
       }
 
       const key = hashEndpoint(subscription.endpoint);
+      const prevRecord = subsMap[key] || null;
+      const shouldSendCatchup = !prevRecord || prevRecord.memberId !== memberId;
+
+      const cleanSub = {
+        endpoint: subscription.endpoint,
+        expirationTime: subscription.expirationTime ?? null,
+        keys: {
+          p256dh: String(subscription.keys.p256dh),
+          auth: String(subscription.keys.auth)
+        }
+      };
+
       subsMap[key] = {
         id: key,
         memberId,
         memberName,
         familyId,
-        subscription: {
-          endpoint: subscription.endpoint,
-          expirationTime: subscription.expirationTime ?? null,
-          keys: {
-            p256dh: String(subscription.keys.p256dh),
-            auth: String(subscription.keys.auth)
-          }
-        },
+        subscription: cleanSub,
         updatedAt: new Date().toISOString()
       };
 
       await saveSubscriptionsMap(store, subsMap);
+
+      // Catch-up: if this is a newly enabled device (or switched to a new person),
+      // immediately send upcoming planned celebration reminders (strictly excluding their own birthday!).
+      let catchupSent = 0;
+      if (shouldSendCatchup) {
+        try {
+          const current = await store.get(STORE_KEY, { type: "json" });
+          const allCelebrations = Array.isArray(current?.celebrations) ? current.celebrations : [];
+          if (allCelebrations.length > 0) {
+            const now = new Date();
+            const todayIso = getIstanbulTodayISO(now);
+            const istanbulParts = new Intl.DateTimeFormat("en-GB", {
+              timeZone: "Europe/Istanbul",
+              hour: "2-digit",
+              minute: "2-digit",
+              hour12: false
+            }).format(now).split(":").map(Number);
+            const nowMinutesTR = (istanbulParts[0] || 0) * 60 + (istanbulParts[1] || 0);
+
+            const eligible = allCelebrations
+              .filter((cel) => {
+                if (!cel || !cel.date) return false;
+                // Strict surprise protection: never notify the birthday person
+                if (cel.memberId && cel.memberId === memberId) return false;
+                const d = diffDaysISO(todayIso, cel.date);
+                if (d === null || d < 0) return false;
+                // If today and a specific time passed more than 2 hours ago, skip
+                if (d === 0 && cel.time && /^\d{2}:\d{2}$/.test(cel.time)) {
+                  const [hh, mm] = cel.time.split(":").map(Number);
+                  if (nowMinutesTR > hh * 60 + mm + 120) return false;
+                }
+                return true;
+              })
+              .map((cel) => ({ cel, daysUntil: diffDaysISO(todayIso, cel.date) }))
+              .sort((a, b) => a.daysUntil - b.daysUntil)
+              .slice(0, 3);
+
+            for (const { cel, daysUntil } of eligible) {
+              const name = cel.memberName || "Doğum Günü";
+              const dateLabel = formatCelebrationDateTR(cel.date);
+              const timePart = cel.time ? ` · Saat ${cel.time}` : "";
+              const notePart = cel.note ? ` — ${cel.note}` : "";
+              const surpriseIcon = cel.memberId ? " 🤫" : "";
+
+              let title = `🎂 Yaklaşan Kutlama: ${name}`;
+              let bodyText = `${dateLabel}${timePart}${notePart} (${daysUntil} gün kaldı)${surpriseIcon}`;
+              if (daysUntil === 0) {
+                title = `🎉 Bugün ${name} Kutlama Günü!`;
+                bodyText = `${cel.time ? `Saat ${cel.time}` : "Kutlama günü bugün"}${notePart} 🎂${surpriseIcon}`;
+              } else if (daysUntil === 1) {
+                title = `⏰ Yarın ${name} için Kutlama Var!`;
+                bodyText = `${dateLabel}${timePart}${notePart}${surpriseIcon}`;
+              }
+
+              await sendSinglePush(cleanSub, {
+                title,
+                body: bodyText,
+                url: "/#celebrations",
+                tag: `celebration-${cel.id}-catchup`,
+                icon: "/icon-192.png",
+                badge: "/badge-ghost-96.png"
+              });
+              catchupSent += 1;
+            }
+          }
+        } catch (catchupErr) {
+          console.error("Push catch-up notification warning:", catchupErr?.message || catchupErr);
+        }
+      }
+
       const uniqueMemberIds = Array.from(
         new Set(Object.values(subsMap).filter((r) => r && r.memberId).map((r) => r.memberId))
       );
       return jsonResponse({
         ok: true,
         subscribedMemberIds: uniqueMemberIds,
-        activeDevicesCount: Object.keys(subsMap).length
+        activeDevicesCount: Object.keys(subsMap).length,
+        catchupSent
       });
     } catch (err) {
       console.error("Push subscribe error:", err);
